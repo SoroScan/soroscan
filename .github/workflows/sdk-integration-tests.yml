@@ -23,7 +23,7 @@ name: SDK Integration Tests
 
 on:
   push:
-    branches: [dev]
+    branches: [main, dev]
     paths:
       - "sdk/**"
       - "django-backend/**"

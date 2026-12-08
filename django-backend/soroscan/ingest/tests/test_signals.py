@@ -8,7 +8,6 @@ from soroscan.ingest.models import Organization, TrackedContract
 from soroscan.ingest.signals import (
     _get_client_ip,
     invalidate_contract_on_update,
-    invalidate_org_cors_cache_on_change,
     on_user_logged_in,
     on_user_login_failed,
 )
@@ -123,7 +122,7 @@ def test_invalidate_contract_on_save(mocker):
     user = UserFactory()
     mock_invalidate = mocker.patch("soroscan.ingest.signals.invalidate_cached_contract")
 
-    contract = TrackedContractFactory(owner=user, contract_id="CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    TrackedContractFactory(owner=user, contract_id="CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 
     mock_invalidate.assert_called_with("CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 
@@ -153,7 +152,7 @@ def test_invalidate_org_cors_cache_on_save(mocker):
     user = UserFactory()
     mock_invalidate = mocker.patch("soroscan.cors_middleware.invalidate_org_cors_cache")
 
-    org = Organization.objects.create(name="Signal Test Org", owner=user)
+    Organization.objects.create(name="Signal Test Org", owner=user)
 
     mock_invalidate.assert_called()
 

@@ -888,7 +888,7 @@ class ContractSourceSerializer(serializers.ModelSerializer):
             "uploaded_by",
             "uploaded_at",
         ]
-        read_only_fields = ["id", "uploaded_by", "uploaded_at"]
+        read_only_fields = ["id", "contract", "uploaded_by", "uploaded_at"]
 
 
 class ContractVerificationSerializer(serializers.ModelSerializer):

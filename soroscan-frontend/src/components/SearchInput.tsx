@@ -68,6 +68,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
           className="absolute left-3 w-4 h-4 text-terminal-gray pointer-events-none"
         />
         <input
+          {...props}
           ref={internalInputRef}
           type="text"
           role="searchbox"
@@ -77,7 +78,6 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
           onChange={onChange}
           onKeyDown={handleKeyDown}
           className="w-full pl-9 pr-12 py-2 text-sm bg-terminal-black/70 border border-terminal-green/30 text-terminal-green placeholder:text-terminal-gray focus:outline-none focus:border-terminal-green focus:ring-1 focus:ring-terminal-green rounded transition-colors font-terminal-mono"
-          {...props}
         />
         {showShortcutBadge && (
           <kbd

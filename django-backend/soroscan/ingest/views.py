@@ -4,7 +4,6 @@ API Views for SoroScan event ingestion.
 import csv
 import hashlib
 import hmac
-import io
 import json
 import logging
 import re
@@ -538,7 +537,7 @@ class TrackedContractViewSet(viewsets.ModelViewSet):
         # Check permissions - only contract owner or team members
         is_team_member = (
             contract.team is not None
-            and contract.team.members.filter(user=request.user).exists()
+            and contract.team.memberships.filter(user=request.user).exists()
         )
         if contract.owner != request.user and not is_team_member:
             return Response({"error": "Permission denied"}, status=403)
@@ -2709,7 +2708,6 @@ def compliance_export_view(request):
     Returns a CSV audit trail of AuditLog entries for compliance auditors.
     Staff only.
     """
-    import csv
     from django.http import StreamingHttpResponse
     from .models import AuditLog
 

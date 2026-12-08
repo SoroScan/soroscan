@@ -194,9 +194,9 @@ def import_metadata_rows(
                     "name": validated["name"],
                     "description": validated["description"],
                     "tags": validated["tags"],
-                    "documentation_url": validated["documentation_url"] or None,
-                    "github_repo": validated["github_repo"] or None,
-                    "team_email": validated["team_email"] or None,
+                    "documentation_url": validated["documentation_url"],
+                    "github_repo": validated["github_repo"],
+                    "team_email": validated["team_email"],
                 }
                 meta, created = ContractMetadata.objects.update_or_create(
                     contract=contract,

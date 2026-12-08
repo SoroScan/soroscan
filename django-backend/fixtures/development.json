@@ -99,7 +99,7 @@
             "event_filter_list": []
         },
         {
-            "contract_id": "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ",
+            "contract_id": "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ",
             "name": "Lending Protocol",
             "alias": "Acme Lending",
             "description": "Overcollateralized lending and borrowing",
@@ -119,7 +119,7 @@
             "event_filter_list": ["deposit", "withdraw", "borrow", "repay", "liquidate"]
         },
         {
-            "contract_id": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCZ2KZ",
+            "contract_id": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCZ2KZ",
             "name": "NFT Collection",
             "alias": "Beta NFTs",
             "description": "NFT minting and marketplace contract",
@@ -137,7 +137,7 @@
             "event_filter_list": []
         },
         {
-            "contract_id": "CDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDZ2KZ",
+            "contract_id": "CDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDZ2KZ",
             "name": "Bridge Contract",
             "alias": "",
             "description": "Cross-chain asset bridge",
@@ -149,7 +149,7 @@
             "event_filter_list": ["dust_event"]
         },
         {
-            "contract_id": "CEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEZ2KZ",
+            "contract_id": "CEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEZ2KZ",
             "name": "Governance Token",
             "alias": "GOV Token",
             "description": "Protocol governance token with voting",
@@ -169,7 +169,7 @@
     ],
     "events": {
         "per_contract": 20,
-        "contracts": ["CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZ2KZ", "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ"],
+        "contracts": ["CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZ2KZ", "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ"],
         "event_types": ["swap", "deposit", "withdraw", "borrow", "liquidity_added"],
         "days_back": 14
     },
@@ -184,7 +184,7 @@
             "signature_algorithm": "sha256"
         },
         {
-            "contract_id": "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ",
+            "contract_id": "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ",
             "event_type": "liquidation",
             "target_url": "https://example.com/webhook/liquidations",
             "timeout_seconds": 15,
@@ -193,7 +193,7 @@
             "signature_algorithm": "sha256"
         },
         {
-            "contract_id": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCZ2KZ",
+            "contract_id": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCZ2KZ",
             "event_type": "",
             "target_url": "https://example.com/webhook/nft-events",
             "timeout_seconds": 10,
@@ -208,7 +208,7 @@
     },
     "alert_rules": [
         {
-            "contract_id": "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ",
+            "contract_id": "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZ2KZ",
             "name": "High Liquidation Alert",
             "condition": {"op": "gt", "field": "amount", "value": 100000},
             "channels": [{"type": "slack", "target": "https://hooks.slack.com/services/TEST"}],

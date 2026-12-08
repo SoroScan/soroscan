@@ -16,7 +16,7 @@ on:
       - "sdk-python-v*"
       - "sdk-typescript-v*"
   pull_request:
-    branches: [dev]
+    branches: [main, dev]
     paths:
       - "sdk/typescript/**"
       - "django-backend/soroscan/ingest/**"

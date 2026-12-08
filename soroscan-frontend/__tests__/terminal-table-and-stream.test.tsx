@@ -273,7 +273,7 @@ describe("LiveEventStream", () => {
     expect(screen.getByText("CONNECTING")).toBeInTheDocument()
     expect(screen.getByText("ESTABLISHING_CONNECTION...")).toBeInTheDocument()
 
-    const reconnectButton = screen.getByRole("button", { name: "RECONNECT" })
+    const reconnectButton = screen.getByRole("button", { name: /RECONNECT/ })
     fireEvent.click(reconnectButton)
     expect(reconnect).toHaveBeenCalledTimes(1)
   })

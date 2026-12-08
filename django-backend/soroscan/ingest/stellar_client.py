@@ -1066,7 +1066,7 @@ class SorobanClient:
                 tx_hash,
             )
 
-            if not tx_response or getattr(tx_response, "status", None) == "NOT_FOUND":
+            if not tx_response or _get_attr_or_key(tx_response, "status") == "NOT_FOUND":
                 return InvocationData(
                     caller="",
                     contract="",

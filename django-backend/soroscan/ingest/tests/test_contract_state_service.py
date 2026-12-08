@@ -2,7 +2,6 @@
 
 import base64
 import gzip
-import json
 
 import pytest
 from django.test import override_settings

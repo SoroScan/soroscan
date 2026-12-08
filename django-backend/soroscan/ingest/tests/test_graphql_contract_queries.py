@@ -1,8 +1,9 @@
 """Tests for the GraphQL contract search and dependency queries."""
 
 import pytest
+from django.db import connection
 from django.utils import timezone
-from soroscan.ingest.models import ContractDependency, CallGraph, ContractMetadata
+from soroscan.ingest.models import CallGraph
 from soroscan.ingest.schema import schema as soroscan_schema
 
 from .factories import (
@@ -21,13 +22,13 @@ class TestSearchContractsQuery:
         contract1 = TrackedContractFactory(name="TokenContract")
         contract2 = TrackedContractFactory(name="SwapContract")
         
-        metadata1 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract1,
             name="Token Exchange",
             description="A token exchange contract",
             tags=["exchange", "token"]
         )
-        metadata2 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract2,
             name="Liquidity Pool",
             description="A liquidity pool contract",
@@ -40,10 +41,7 @@ class TestSearchContractsQuery:
                 searchContracts(query: "token") {
                     contractId
                     name
-                    metadata {
-                        name
-                        description
-                    }
+                    registryMetadata { name description }
                 }
             }
         """
@@ -53,20 +51,20 @@ class TestSearchContractsQuery:
         assert result.errors is None
         assert len(result.data["searchContracts"]) == 1
         assert result.data["searchContracts"][0]["contractId"] == contract1.contract_id
-        assert result.data["searchContracts"][0]["metadata"]["name"] == "Token Exchange"
+        assert result.data["searchContracts"][0]["registryMetadata"]["name"] == "Token Exchange"
     
     def test_search_contracts_by_description(self):
         """Search contracts by description substring."""
         contract1 = TrackedContractFactory()
         contract2 = TrackedContractFactory()
         
-        metadata1 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract1,
             name="Contract A",
             description="This contract handles token swaps",
             tags=[]
         )
-        metadata2 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract2,
             name="Contract B",
             description="This contract handles liquidity",
@@ -78,9 +76,7 @@ class TestSearchContractsQuery:
             query {
                 searchContracts(query: "swaps") {
                     contractId
-                    metadata {
-                        name
-                    }
+                    registryMetadata { name description }
                 }
             }
         """
@@ -89,27 +85,28 @@ class TestSearchContractsQuery:
         
         assert result.errors is None
         assert len(result.data["searchContracts"]) == 1
-        assert result.data["searchContracts"][0]["metadata"]["name"] == "Contract A"
+        assert result.data["searchContracts"][0]["registryMetadata"]["name"] == "Contract A"
     
+    @pytest.mark.skipif(connection.vendor == "sqlite", reason="JSON contains lookup needs PostgreSQL")
     def test_search_contracts_by_tags(self):
         """Search contracts by tags."""
         contract1 = TrackedContractFactory()
         contract2 = TrackedContractFactory()
         contract3 = TrackedContractFactory()
         
-        metadata1 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract1,
             name="Contract A",
             description="Test",
             tags=["defi", "lending"]
         )
-        metadata2 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract2,
             name="Contract B",
             description="Test",
             tags=["defi", "dex"]
         )
-        metadata3 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract3,
             name="Contract C",
             description="Test",
@@ -121,10 +118,7 @@ class TestSearchContractsQuery:
             query {
                 searchContracts(tags: ["defi"]) {
                     contractId
-                    metadata {
-                        name
-                        tags
-                    }
+                    registryMetadata { name description }
                 }
             }
         """
@@ -133,21 +127,22 @@ class TestSearchContractsQuery:
         
         assert result.errors is None
         assert len(result.data["searchContracts"]) == 2
-        contract_names = {c["metadata"]["name"] for c in result.data["searchContracts"]}
+        contract_names = {c["registryMetadata"]["name"] for c in result.data["searchContracts"]}
         assert contract_names == {"Contract A", "Contract B"}
     
+    @pytest.mark.skipif(connection.vendor == "sqlite", reason="JSON contains lookup needs PostgreSQL")
     def test_search_contracts_by_name_and_tags(self):
         """Search contracts by both name query and tags."""
         contract1 = TrackedContractFactory()
         contract2 = TrackedContractFactory()
         
-        metadata1 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract1,
             name="Lending Protocol",
             description="A lending protocol",
             tags=["defi", "lending"]
         )
-        metadata2 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract2,
             name="DEX Protocol",
             description="A decentralized exchange",
@@ -159,10 +154,7 @@ class TestSearchContractsQuery:
             query {
                 searchContracts(query: "lending", tags: ["defi"]) {
                     contractId
-                    metadata {
-                        name
-                        tags
-                    }
+                    registryMetadata { name description }
                 }
             }
         """
@@ -171,12 +163,12 @@ class TestSearchContractsQuery:
         
         assert result.errors is None
         assert len(result.data["searchContracts"]) == 1
-        assert result.data["searchContracts"][0]["metadata"]["name"] == "Lending Protocol"
+        assert result.data["searchContracts"][0]["registryMetadata"]["name"] == "Lending Protocol"
     
     def test_search_contracts_empty_result(self):
         """Search returns empty list when no matches."""
         contract = TrackedContractFactory()
-        metadata = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract,
             name="Test Contract",
             description="Test",
@@ -200,7 +192,7 @@ class TestSearchContractsQuery:
     def test_search_contracts_case_insensitive(self):
         """Search is case-insensitive."""
         contract = TrackedContractFactory()
-        metadata = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract,
             name="Token Contract",
             description="This is a TOKEN contract",
@@ -227,7 +219,7 @@ class TestSearchContractsQuery:
         contracts = []
         for i in range(30):
             contract = TrackedContractFactory()
-            metadata = ContractMetadataFactory(
+            ContractMetadataFactory(
                 contract=contract,
                 name=f"Contract {i}",
                 description=f"Description {i}",
@@ -295,10 +287,10 @@ class TestSearchContractsQuery:
     def test_search_contracts_without_metadata(self):
         """Contracts without metadata are not included in search results."""
         contract_with_metadata = TrackedContractFactory()
-        contract_without_metadata = TrackedContractFactory()
+        TrackedContractFactory()
         
         # Only create metadata for one contract
-        metadata = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract_with_metadata,
             name="Searchable Contract",
             description="This should be found",
@@ -329,7 +321,7 @@ class TestDependenciesForContractQuery:
         contract = TrackedContractFactory()
         
         # Create a contract-specific call graph
-        call_graph = CallGraph.objects.create(
+        CallGraph.objects.create(
             contract=contract,
             graph_data={
                 "nodes": [
@@ -373,7 +365,7 @@ class TestDependenciesForContractQuery:
         contract = TrackedContractFactory()
         
         # Create only a global graph (contract=None)
-        global_graph = CallGraph.objects.create(
+        CallGraph.objects.create(
             contract=None,
             graph_data={
                 "nodes": [
@@ -418,7 +410,7 @@ class TestDependenciesForContractQuery:
         contract = TrackedContractFactory()
         
         # Create a graph with cycles
-        call_graph = CallGraph.objects.create(
+        CallGraph.objects.create(
             contract=contract,
             graph_data={
                 "nodes": [
@@ -507,7 +499,7 @@ class TestDependenciesForContractQuery:
             }
         }
         
-        call_graph = CallGraph.objects.create(
+        CallGraph.objects.create(
             contract=contract,
             graph_data=graph_data,
             has_cycles=False,
@@ -536,7 +528,7 @@ class TestDependenciesForContractQuery:
         contract = TrackedContractFactory()
         
         # Create both specific and global graphs
-        specific_graph = CallGraph.objects.create(
+        CallGraph.objects.create(
             contract=contract,
             graph_data={
                 "nodes": [{"id": contract.contract_id, "name": "Specific Graph"}],
@@ -548,7 +540,7 @@ class TestDependenciesForContractQuery:
             computed_at=timezone.now()
         )
         
-        global_graph = CallGraph.objects.create(
+        CallGraph.objects.create(
             contract=None,
             graph_data={
                 "nodes": [{"id": contract.contract_id, "name": "Global Graph"}],
@@ -614,13 +606,13 @@ class TestDependenciesForContractQuery:
         contract2 = TrackedContractFactory(name="Another Public Contract")
         
         # Both have metadata
-        metadata1 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract1,
             name="Public Contract",
             description="Publicly searchable",
             tags=["public"]
         )
-        metadata2 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract2,
             name="Another Public Contract",
             description="Also publicly searchable",
@@ -646,25 +638,26 @@ class TestDependenciesForContractQuery:
         assert contract_ids == {contract1.contract_id, contract2.contract_id}
 
     
+    @pytest.mark.skipif(connection.vendor == "sqlite", reason="JSON contains lookup needs PostgreSQL")
     def test_search_contracts_multiple_tags(self):
         """Search contracts with multiple tags (AND logic)."""
         contract1 = TrackedContractFactory()
         contract2 = TrackedContractFactory()
         contract3 = TrackedContractFactory()
         
-        metadata1 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract1,
             name="Contract A",
             description="Test",
             tags=["defi", "lending", "ethereum"]
         )
-        metadata2 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract2,
             name="Contract B",
             description="Test",
             tags=["defi", "dex", "polygon"]
         )
-        metadata3 = ContractMetadataFactory(
+        ContractMetadataFactory(
             contract=contract3,
             name="Contract C",
             description="Test",
@@ -676,10 +669,7 @@ class TestDependenciesForContractQuery:
             query {
                 searchContracts(tags: ["defi", "ethereum"]) {
                     contractId
-                    metadata {
-                        name
-                        tags
-                    }
+                    registryMetadata { name description }
                 }
             }
         """
@@ -689,4 +679,4 @@ class TestDependenciesForContractQuery:
         assert result.errors is None
         # Should only return contract1 (has both defi and ethereum)
         assert len(result.data["searchContracts"]) == 1
-        assert result.data["searchContracts"][0]["metadata"]["name"] == "Contract A"
+        assert result.data["searchContracts"][0]["registryMetadata"]["name"] == "Contract A"

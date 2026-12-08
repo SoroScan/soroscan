@@ -132,7 +132,11 @@ describe("apollo-client links", () => {
     const fetchMock = global.fetch as jest.Mock
 
     mockGetAccessToken.mockReturnValue("expired-jwt-token")
-    mockRefreshAccessToken.mockResolvedValueOnce("refreshed-jwt-token")
+    // The real refreshAccessToken stores the new token, so later reads return it.
+    mockRefreshAccessToken.mockImplementationOnce(async () => {
+      mockGetAccessToken.mockReturnValue("refreshed-jwt-token")
+      return "refreshed-jwt-token"
+    })
 
     fetchMock
       .mockResolvedValueOnce(
@@ -442,9 +446,8 @@ describe("useGraphQLQuery & useGraphQLMutation", () => {
 
     // 2. Failing mutation
     await act(async () => {
-      await expect(
-        result.current[0]({ variables: { contractId: "CFAIL" } })
-      ).rejects.toThrow("Sync rejected")
+      // With an onError handler, Apollo resolves the mutation instead of rejecting.
+      await result.current[0]({ variables: { contractId: "CFAIL" } })
     })
 
     await waitFor(() => {

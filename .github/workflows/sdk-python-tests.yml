@@ -34,7 +34,7 @@ jobs:
 
       - name: Lint with ruff
         working-directory: sdk/python
-        run: python -m pip install ruff && python -m ruff check soroscan
+        run: python -m pip install ruff==0.14.13 && python -m ruff check soroscan
 
       - name: Run unit tests
         working-directory: sdk/python
@@ -42,15 +42,4 @@ jobs:
           python -m pytest tests \
             --ignore=tests/test_live_integration.py \
             --ignore=tests/test_pact_consumer.py \
-            --deselect tests/test_client.py::test_client_default_max_retries \
-            --deselect tests/test_client.py::test_client_custom_max_retries \
-            --deselect tests/test_client.py::test_client_retries_transient_503 \
-            --deselect tests/test_client.py::test_client_retries_exhausted_raises \
-            --deselect tests/test_client.py::test_client_does_not_retry_4xx \
-            --deselect tests/test_client.py::test_validation_error \
-            --deselect tests/test_sc24_tagged_event.py::test_tagged_event_request_rejects_too_many_tags \
             -v
-          # TODO: re-enable the deselected tests above once max_retries is
-          # implemented on SoroScanClient/AsyncSoroScanClient, create_contract's
-          # signature matches its tests, and the duplicate SC-24 model
-          # definitions in soroscan/models.py are collapsed into one.

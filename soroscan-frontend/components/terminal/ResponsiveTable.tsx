@@ -152,7 +152,6 @@ export function ResponsiveTable<T = unknown>({
                     column.sortable && "cursor-pointer select-none hover:bg-terminal-green/20"
                   )}
                   onClick={column.sortable ? () => handleSort(column.key) : undefined}
-                  role={column.sortable ? "button" : undefined}
                   tabIndex={column.sortable ? 0 : undefined}
                   onKeyDown={
                     column.sortable 

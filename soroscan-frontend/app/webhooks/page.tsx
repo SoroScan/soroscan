@@ -8,7 +8,7 @@ import { WebhookTable } from "./components/WebhookTable"
 import { CreateWebhookModal } from "./components/CreateWebhookModal"
 import { useToast } from "@/context/ToastContext"
 import { authenticatedFetch } from "@/lib/auth"
-import { adaptWebhook } from "./[id]/page"
+import { adaptWebhook } from "./[id]/api"
 import type { Webhook } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
@@ -115,7 +115,16 @@ export async function deleteWebhook(id: string): Promise<void> {
     method: "DELETE",
   })
   if (!response.ok) {
-    throw new Error(`Failed to delete webhook (HTTP ${response.status}).`)
+    let message = `Failed to delete webhook (HTTP ${response.status}).`
+    try {
+      const body = await readJson(response)
+      if (body && typeof body === "object" && "detail" in body && typeof (body as Record<string, unknown>).detail === "string") {
+        message = (body as Record<string, unknown>).detail as string
+      }
+    } catch {
+      // keep the fallback message
+    }
+    throw new Error(message)
   }
 }
 

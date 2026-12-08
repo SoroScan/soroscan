@@ -220,8 +220,8 @@ class TestBulkImportMetadataCommand:
         assert ContractMetadata.objects.get(contract=c2).name == "Second Valid"
         assert not ContractMetadata.objects.filter(contract=c_bad).exists()
 
-    def test_omitting_optional_url_fields_raises_not_null_error_under_current_impl(self, tmp_path):
-        """metadata_bulk_import maps empty optional URLs/email to None despite NOT NULL columns."""
+    def test_omitting_optional_url_fields_imports_with_blank_values(self, tmp_path):
+        """Optional URL/email columns are NOT NULL, so omitted values are stored blank."""
         contract = TrackedContractFactory()
         json_file = tmp_path / "omit_urls.json"
         json_file.write_text(
@@ -229,8 +229,10 @@ class TestBulkImportMetadataCommand:
             encoding="utf-8",
         )
 
-        with pytest.raises(CommandError, match="NOT NULL constraint failed"):
-            _call_bulk_import("--input", str(json_file), "--on-error", "rollback")
+        _call_bulk_import("--input", str(json_file), "--on-error", "rollback")
+
+        meta = ContractMetadata.objects.get(contract=contract)
+        assert (meta.documentation_url, meta.github_repo, meta.team_email) == ("", "", "")
 
     def test_missing_file_raises_command_error(self, tmp_path):
         missing = tmp_path / "missing.json"

@@ -76,6 +76,6 @@ describe("NotificationItem", () => {
     );
 
     expect(screen.getByRole("listitem", { name: "CUSTOM_EVENT: New event" })).toBeInTheDocument();
-    expect(screen.getByText(longMessage)).toHaveClass("line-clamp-2");
+    expect(screen.getByText(longMessage.trim())).toHaveClass("line-clamp-2");
   });
 });

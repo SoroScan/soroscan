@@ -8,7 +8,7 @@ import {
   useDependencyGraphStore,
   type GraphNodeData,
 } from "@/components/dependency-graph/store";
-import { MOCK_CONTRACTS } from "@/components/dependency-graph/types";
+import { MOCK_CONTRACTS } from "@/components/dependency-graph/mock-data";
 import ContractDependencyGraph, {
   type GraphEdge,
   type GraphNode,

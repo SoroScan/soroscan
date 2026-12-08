@@ -105,10 +105,11 @@ describe("useWebSocket", () => {
 
     await flushMicrotasks()
     act(() => socket.sendMessage(JSON.stringify(event)))
-    expect(result.current.events).toEqual([event])
+    const received = [{ ...event, received_at: expect.any(String) }]
+    expect(result.current.events).toEqual(received)
 
     act(() => socket.sendMessage("{invalid json"))
-    expect(result.current.events).toEqual([event])
+    expect(result.current.events).toEqual(received)
     expect(parseError).toHaveBeenCalledWith(
       "Failed to parse WebSocket message:",
       expect.any(SyntaxError),

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom'
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
+  configurable: true,
   value: jest.fn().mockImplementation(query => ({
     matches: false,
     media: query,
@@ -23,4 +24,9 @@ if (typeof globalThis.TextEncoder === 'undefined') {
 // jsdom does not implement scrollIntoView.
 if (typeof window !== 'undefined' && !window.HTMLElement.prototype.scrollIntoView) {
   window.HTMLElement.prototype.scrollIntoView = jest.fn()
+}
+
+// jsdom has no fetch; Apollo's HttpLink needs one to exist at import time.
+if (typeof globalThis.fetch === 'undefined') {
+  globalThis.fetch = (() => Promise.reject(new Error('fetch is not mocked'))) as typeof fetch
 }

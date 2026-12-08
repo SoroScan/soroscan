@@ -229,7 +229,8 @@ class ContractType:
         ]
 
     @strawberry.field
-    def metadata(self) -> Optional["ContractMetadataType"]:
+    def registry_metadata(self) -> Optional["ContractMetadataType"]:
+        """Curated registry entry; ``metadata`` is the contract's raw JSON."""
         try:
             m = self.contractmetadata
             return ContractMetadataType(

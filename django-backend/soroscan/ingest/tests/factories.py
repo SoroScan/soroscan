@@ -1,5 +1,4 @@
 import factory
-import factory
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from factory.django import DjangoModelFactory

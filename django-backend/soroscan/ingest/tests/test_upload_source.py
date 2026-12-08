@@ -6,17 +6,15 @@ file handling (missing files, oversized files, wrong types),
 and the edge case of contracts with no team.
 """
 import json
-from io import BytesIO
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.test import override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
-from rest_framework.test import SimpleUploadedFile
 
-from soroscan.ingest.models import ContractSource, Team, TeamMembership, TrackedContract
+from soroscan.ingest.models import ContractSource, Team, TeamMembership
 
 from .factories import TrackedContractFactory, UserFactory
 
@@ -135,7 +133,7 @@ class TestUploadSourcePermissions:
 
     def test_owner_can_upload_rust_file(self, authenticated_owner_client, contract_no_team):
         """Contract owner can upload a Rust source file."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_owner_client.post(
             url,
@@ -150,7 +148,7 @@ class TestUploadSourcePermissions:
 
     def test_owner_can_upload_with_abi(self, authenticated_owner_client, contract_no_team):
         """Contract owner can upload file with ABI JSON."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         abi = create_abi_json()
         response = authenticated_owner_client.post(
@@ -173,7 +171,7 @@ class TestUploadSourcePermissions:
         team_member,
     ):
         """Team member of the contract can upload source."""
-        url = reverse("contract-upload_source", args=[contract_with_team.id])
+        url = reverse("contract-upload-source", args=[contract_with_team.id])
         file_obj = create_rust_file()
         response = authenticated_team_member_client.post(
             url,
@@ -191,7 +189,7 @@ class TestUploadSourcePermissions:
         contract_with_team,
     ):
         """Unrelated authenticated user gets 403 Forbidden."""
-        url = reverse("contract-upload_source", args=[contract_with_team.id])
+        url = reverse("contract-upload-source", args=[contract_with_team.id])
         file_obj = create_rust_file()
         response = authenticated_unrelated_client.post(
             url,
@@ -208,7 +206,7 @@ class TestUploadSourcePermissions:
         contract_no_team,
     ):
         """Unrelated user cannot upload even if contract has no team."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_unrelated_client.post(
             url,
@@ -220,7 +218,7 @@ class TestUploadSourcePermissions:
 
     def test_unauthenticated_request_rejected(self, api_client, contract_no_team):
         """Unauthenticated requests are rejected with 401."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = api_client.post(
             url,
@@ -237,7 +235,7 @@ class TestUploadSourceFileHandling:
 
     def test_missing_file_returns_400(self, authenticated_owner_client, contract_no_team):
         """Missing source_file parameter returns 400 Bad Request."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         response = authenticated_owner_client.post(url, {}, format="multipart")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
@@ -245,7 +243,7 @@ class TestUploadSourceFileHandling:
 
     def test_empty_file_returns_400(self, authenticated_owner_client, contract_no_team):
         """Empty file is rejected with 400."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = SimpleUploadedFile("empty.rs", b"", content_type="text/plain")
         response = authenticated_owner_client.post(
             url,
@@ -257,7 +255,7 @@ class TestUploadSourceFileHandling:
 
     def test_multiple_uploads_allowed(self, authenticated_owner_client, contract_no_team):
         """Multiple uploads to the same contract are allowed (versioning)."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
 
         # First upload
         file_obj1 = create_rust_file(content=b"version 1")
@@ -285,7 +283,7 @@ class TestUploadSourceFileHandling:
 
     def test_tarball_upload_works(self, authenticated_owner_client, contract_no_team):
         """Tarball files can be uploaded."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         tarball = create_tarball_file()
         response = authenticated_owner_client.post(
             url,
@@ -312,7 +310,7 @@ class TestUploadSourceContractWithNoTeam:
         contract_no_team.refresh_from_db()
         assert contract_no_team.team is None
 
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_owner_client.post(
             url,
@@ -332,7 +330,7 @@ class TestUploadSourceContractWithNoTeam:
         contract_no_team.refresh_from_db()
         assert contract_no_team.team is None
 
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_unrelated_client.post(
             url,
@@ -353,7 +351,7 @@ class TestUploadSourceResponseFormat:
         contract_no_team,
     ):
         """Response includes id, source_file, uploaded_by, uploaded_at."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_owner_client.post(
             url,
@@ -376,7 +374,7 @@ class TestUploadSourceResponseFormat:
         contract_no_team,
     ):
         """ABI JSON is included in response when provided."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         abi = create_abi_json()
         response = authenticated_owner_client.post(
@@ -398,7 +396,7 @@ class TestUploadSourceResponseFormat:
         contract_no_team,
     ):
         """ABI JSON is null when not provided."""
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_owner_client.post(
             url,
@@ -424,7 +422,7 @@ class TestUploadSourceCleanup:
         # Settings should use a temporary MEDIA_ROOT
         assert "tmp" in str(settings.MEDIA_ROOT) or "temp" in str(settings.MEDIA_ROOT).lower()
 
-        url = reverse("contract-upload_source", args=[contract_no_team.id])
+        url = reverse("contract-upload-source", args=[contract_no_team.id])
         file_obj = create_rust_file()
         response = authenticated_owner_client.post(
             url,

@@ -347,7 +347,7 @@ class TestGraphQLSubscriptions:
         @database_sync_to_async
         def create():
             return TrackedContract.objects.create(
-                contract_id=f"C{'a' * 55}{int(time.time() * 1000000)}",
+                contract_id=f"C{'a' * 55}{int(time.time() * 1000000)}"[-56:].replace("a", "C", 1),
                 name="Test Contract",
                 description="Test Description",
                 owner=user,

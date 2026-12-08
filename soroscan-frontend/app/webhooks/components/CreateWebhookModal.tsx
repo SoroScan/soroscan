@@ -25,7 +25,7 @@ const ALL_EVENT_TYPES: EventType[] = [
 interface CreateWebhookModalProps {
   isOpen: boolean
   onClose: () => void
-  onCreate: (webhook: Omit<Webhook, "id" | "createdAt" | "totalDeliveries" | "secret" | "successRate">) => Promise<Webhook>
+  onCreate: (webhook: Omit<Webhook, "id" | "createdAt" | "totalDeliveries" | "secret" | "successRate">) => unknown | Promise<unknown>
 }
 
 export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookModalProps) {
@@ -93,7 +93,7 @@ export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookM
     return null
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setUrlTouched(true)
     const urlOk = urlInputRef.current?.validate() ?? urlValid
