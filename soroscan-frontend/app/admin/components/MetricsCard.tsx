@@ -40,7 +40,7 @@ export function MetricsCard({
       data-testid="metrics-card"
     >
       <div className="flex justify-between items-start mb-2">
-        <div className="text-[10px] tracking-widest uppercase opacity-70">
+        <div className="text-[10px] tracking-widest uppercase">
           [{title}]
         </div>
         <Icon size={16} className={`${loading ? "animate-pulse" : ""}`} />

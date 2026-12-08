@@ -43,7 +43,7 @@ export function EventChart({ data, loading = false, title }: EventChartProps) {
                       {point.value}
                     </div>
                   </div>
-                  <div className="mt-2 text-[8px] text-terminal-gray rotate-45 origin-left whitespace-nowrap opacity-50">
+                  <div className="mt-2 text-[8px] text-terminal-gray rotate-45 origin-left whitespace-nowrap">
                     {point.label}
                   </div>
                 </div>

@@ -57,7 +57,7 @@ export function ErrorLog({ errors, loading = false }: ErrorLogProps) {
                 {error.message}
               </p>
               {error.context && (
-                <div className="mt-2 text-[9px] text-terminal-gray border-t border-terminal-green/10 pt-1 font-mono break-all opacity-70">
+                <div className="mt-2 text-[9px] text-terminal-gray border-t border-terminal-green/10 pt-1 font-mono break-all">
                   CONTEXT: {error.context}
                 </div>
               )}

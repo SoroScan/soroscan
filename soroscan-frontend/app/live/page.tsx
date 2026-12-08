@@ -254,6 +254,7 @@ function LiveStreamingContent() {
 
           {/* Type Filter */}
           <select
+            aria-label="Event type"
             value={typeFilter}
             onChange={(e) => handleTypeChange(e.target.value)}
             className="bg-terminal-dark border border-terminal-green/30 text-terminal-green px-3 py-1.5 rounded text-xs focus:outline-none focus:border-terminal-cyan"
@@ -270,6 +271,7 @@ function LiveStreamingContent() {
           {/* Date Filter */}
           <input
             type="date"
+            aria-label="Filter events by date"
             value={dateFilter}
             onChange={(e) => handleDateChange(e.target.value)}
             className="bg-terminal-dark border border-terminal-green/30 text-terminal-green px-3 py-1.5 rounded text-xs focus:outline-none focus:border-terminal-cyan"
