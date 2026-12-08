@@ -39,6 +39,20 @@ async function gotoWithRetry(page: Page, path: string) {
 async function scanForSeriousViolations(page: Page, path: string) {
   await gotoWithRetry(page, path);
 
+  // Measure contrast on the settled page: a scan taken mid fade-in reads
+  // half-transparent text and fails at random. Looping animations are ignored.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForLoadState("load");
+  await page.evaluate(async () => {
+    const finite = document
+      .getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations !== Infinity);
+    await Promise.race([
+      Promise.allSettled(finite.map((a) => a.finished)),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  });
+
   const accessibilityScanResults = await new AxeBuilder({ page })
     .include("#main-content")
     .withTags(["wcag2a", "wcag2aa"])
