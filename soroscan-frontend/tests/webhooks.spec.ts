@@ -1,7 +1,42 @@
 import { test, expect, expectVisualSnapshot } from "./helpers/fixtures";
+import type { Page } from "@playwright/test";
+import { MOCK_WEBHOOKS } from "../app/webhooks/mock-data";
+
+/** CI runs no Django backend, so serve the webhooks REST API from memory. */
+async function installWebhookApiMock(page: Page) {
+  let webhooks: Record<string, unknown>[] = MOCK_WEBHOOKS.map((w) => ({ ...w }));
+  const headers = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+    "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
+  };
+
+  await page.route("**/api/ingest/webhooks/**", async (route) => {
+    const request = route.request();
+    const method = request.method();
+    const id = new URL(request.url()).pathname.split("/webhooks/")[1]?.split("/")[0];
+
+    if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (method === "DELETE") {
+      webhooks = webhooks.filter((w) => String(w.id) !== id);
+      return route.fulfill({ status: 204, headers });
+    }
+    if (method === "POST" && id) {
+      return route.fulfill({ status: 200, headers, json: { status: "test_webhook_queued" } });
+    }
+    if (method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const created = { ...body, id: "wh_e2e", created_at: "2026-02-20T00:00:00Z" };
+      webhooks = [...webhooks, created];
+      return route.fulfill({ status: 201, headers, json: created });
+    }
+    return route.fulfill({ status: 200, headers, json: webhooks });
+  });
+}
 
 test.describe("Webhook Manager", () => {
   test.beforeEach(async ({ authenticatedPage: page }) => {
+    await installWebhookApiMock(page);
     await page.goto("/webhooks");
     await expect(page.getByText("[WEBHOOK_MANAGER]")).toBeVisible({
       timeout: 30_000,
