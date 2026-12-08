@@ -125,16 +125,16 @@ export function LiveEventStream({ contractId }: LiveEventStreamProps) {
         <Table className="border-none">
           <TableHeader className="sticky top-0 z-20 bg-terminal-black">
             <TableRow className="bg-terminal-green/10 hover:bg-terminal-green/10">
-              <TableHead className="w-[100px] text-[10px]">TIME</TableHead>
-              <TableHead className="text-[10px]">TYPE</TableHead>
-              <TableHead className="text-[10px]">CONTRACT</TableHead>
-              <TableHead className="w-[80px] text-[10px] text-center">ACTION</TableHead>
+              <TableHead className="w-[100px] text-[10px] text-terminal-gray">TIME</TableHead>
+              <TableHead className="text-[10px] text-terminal-gray">TYPE</TableHead>
+              <TableHead className="text-[10px] text-terminal-gray">CONTRACT</TableHead>
+              <TableHead className="w-[80px] text-[10px] text-terminal-gray text-center">ACTION</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filteredEvents.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={4} className="h-32 text-center text-terminal-gray/50 italic text-xs">
+                <TableCell colSpan={4} className="h-32 text-center text-terminal-gray italic text-xs">
                   {status === "CONNECTING" ? "ESTABLISHING_CONNECTION..." : "NO_EVENTS_STREAMING"}
                 </TableCell>
               </TableRow>
@@ -173,7 +173,7 @@ export function LiveEventStream({ contractId }: LiveEventStreamProps) {
       </div>
 
       {/* Footer Decoration */}
-      <div className="p-2 border-t-terminal border-terminal-green/30 bg-terminal-green/5 text-[10px] flex justify-between text-terminal-gray/70">
+      <div className="p-2 border-t-terminal border-terminal-green/30 bg-terminal-green/5 text-[10px] flex justify-between text-terminal-gray">
         <div>SYS_BUF_OK: {events.length}/100</div>
         <div>SCAN_INTERVAL: REAL_TIME</div>
       </div>
