@@ -49,7 +49,7 @@ describe("NotificationDrawer", () => {
 
     expect(screen.getByRole("dialog", { name: "Notification center" })).toHaveAttribute("aria-modal", "true");
     expect(screen.getByText("All clear! No new notifications")).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Notification list" })).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("region", { name: "Notification list" })).toHaveAttribute("aria-busy", "false");
   });
 
   it("renders a loading state instead of the empty state", () => {
@@ -57,7 +57,7 @@ describe("NotificationDrawer", () => {
 
     expect(screen.getByText("LOADING...")).toBeInTheDocument();
     expect(screen.queryByTestId("empty-notification-state")).not.toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Notification list" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("region", { name: "Notification list" })).toHaveAttribute("aria-busy", "true");
   });
 
   it("renders notifications and passes a clicked unread item's ID to onMarkRead", () => {

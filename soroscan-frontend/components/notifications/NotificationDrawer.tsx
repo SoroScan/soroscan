@@ -134,7 +134,8 @@ export function NotificationDrawer({
 
         {/* List */}
         <div
-          role="list"
+          // A list must contain items; use a labelled region while empty or loading.
+          role={!loading && notifications.length > 0 ? "list" : "region"}
           className="flex-1 overflow-y-auto"
           aria-label="Notification list"
           aria-live="polite"
