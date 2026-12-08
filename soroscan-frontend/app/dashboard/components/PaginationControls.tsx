@@ -69,6 +69,7 @@ export function PaginationControls({
       <div style={{ width: "140px", marginLeft: "8px" }} className="cursor-pointer">
         <Dropdown
           options={PAGE_SIZE_OPTIONS}
+          aria-label="Events per page"
           className="bg-terminal-black border-terminal-green/30 text-terminal-green"
           value={pageSize.toString()}
           onChange={(value) => onPageSizeChange(parseInt(value))}

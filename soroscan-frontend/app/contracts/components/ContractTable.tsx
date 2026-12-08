@@ -298,7 +298,11 @@ export function ContractTable({ contracts, onDelete, onRegister, showFavoritesOn
                       e.stopPropagation();
                       toggleFavorite(contract.id);
                     }}
-                    className="focus:outline-none"
+                    aria-label={
+                      isFavorite(contract.id) ? "Remove from favorites" : "Add to favorites"
+                    }
+                    aria-pressed={isFavorite(contract.id)}
+                    className="focus:outline-none focus-visible:ring-1 focus-visible:ring-terminal-green"
                   >
                     <Star
                       size={20}
