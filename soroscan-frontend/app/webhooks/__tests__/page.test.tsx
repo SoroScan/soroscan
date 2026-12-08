@@ -96,7 +96,7 @@ const createdResponse = {
   event_type: "",
   is_active: true,
   status: "ACTIVE",
-  secret: "whsec_live1234567890abcdef",
+  secret: "whsec_example_not_a_secret",
 }
 
 let createFails = false
@@ -182,7 +182,7 @@ describe("WebhooksPage", () => {
     await waitFor(() =>
       expect(screen.getAllByText("https://example.com/hooks/soroban")).toHaveLength(2)
     )
-    expect(screen.getByText("whsec_live1234567890abcdef")).toBeInTheDocument()
+    expect(screen.getByText("whsec_example_not_a_secret")).toBeInTheDocument()
     expect(showToast).toHaveBeenCalledWith("Webhook created.", "success", "WEBHOOK_CREATED")
     expect(mockAuthenticatedFetch).toHaveBeenCalledWith(
       WEBHOOKS_URL,
@@ -308,12 +308,12 @@ describe("WebhooksPage", () => {
       fireEvent.click(screen.getByTestId("mock-create-submit"))
     })
     await waitFor(() =>
-      expect(screen.getByText("whsec_live1234567890abcdef")).toBeInTheDocument()
+      expect(screen.getByText("whsec_example_not_a_secret")).toBeInTheDocument()
     )
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /COPY/ }))
     })
     expect(showToast).toHaveBeenCalledWith("Signing secret copied.", "success")
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("whsec_live1234567890abcdef")
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("whsec_example_not_a_secret")
   })
 })
