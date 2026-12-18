@@ -30,4 +30,6 @@ jobs:
         run: cargo install cargo-audit --version 0.23.0 --locked
 
       - name: Audit Soroban contract lockfile
-        run: cargo audit --file soroban-contracts/soroscan_core/Cargo.lock
+        # Soroban contracts are deployed as wasm32; filter platform-specific advisories to that target.
+      # This avoids treating x86_64-only backend advisories as deployed-contract exposure.
+      run: cargo audit --target-arch wasm32 --file soroban-contracts/soroscan_core/Cargo.lock
