@@ -69,6 +69,7 @@ from .models import (  # noqa: E402
     WebhookSubscription,
 )
 from .cache_utils import get_cached_contract
+from .services.contract_health import build_contract_health
 from .serializers import (
     AlertExecutionSerializer,
     AlertRuleSerializer,
@@ -3426,43 +3427,7 @@ def contract_health_view(request, contract_id: str):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    try:
-        health = ContractHealthCheck.objects.get(contract=contract)
-    except ContractHealthCheck.DoesNotExist:
-        # No health record yet â€” infer from last_event_at on the contract itself
-        last_event_time = contract.last_event_at
-        if last_event_time:
-            minutes_since = int(
-                (timezone.now() - last_event_time).total_seconds() / 60
-            )
-        else:
-            minutes_since = None
-
-        return Response(
-            {
-                "contract_id": contract_id,
-                "status": "healthy",
-                "last_event_time": last_event_time,
-                "minutes_since_last_event": minutes_since,
-                "abi_decode_errors_1h": 0,
-                "consecutive_failures": 0,
-                "error_message": "",
-                "checked_at": None,
-            }
-        )
-
-    return Response(
-        {
-            "contract_id": contract_id,
-            "status": health.status,
-            "last_event_time": health.last_event_time,
-            "minutes_since_last_event": health.minutes_since_last_event,
-            "abi_decode_errors_1h": health.abi_decode_errors_1h,
-            "consecutive_failures": health.consecutive_failures,
-            "error_message": health.error_message,
-            "checked_at": health.checked_at,
-        }
-    )
+    return Response(build_contract_health(contract))
 
 
 @extend_schema(

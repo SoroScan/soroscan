@@ -28,6 +28,9 @@ The `/v1/` routes are the stable public contract used by the SDKs. Everything el
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | GET | `/v1/events` | none | `first`, `after`, `before`, `contractId`, `eventType` |
+| POST | `/v1/events/by-contracts` | none | Body `contractIds` (1..10), optional `eventType`, `startLedger`, `endLedger`, `first`, `after`, `before` |
+| GET | `/v1/contracts/{contractId}/events` | none | `first`, `after`, `before`, `eventType` |
+| GET | `/v1/contracts/{contractId}/health` | none | `healthy` or `unhealthy` |
 | GET | `/v1/contracts` | none | `first`, `after`, `before`, `search`, `verified`, `type`, `creator` |
 | GET | `/v1/contracts/{contractId}` | none | 404 if unknown |
 | GET | `/v1/transactions/{txHash}` | none | Built from indexed events; 404 if no events. Fields the backend does not store (`sourceAccount`, `fee`, XDR fields) are empty strings and `operationCount` is `0` |
