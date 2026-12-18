@@ -12,6 +12,11 @@ on:
       - 'sdk/typescript/**'
       - '.github/workflows/sdk-typescript-tests.yml'
 
+# Superseded PR runs are cancelled; branch pushes on main/dev are allowed to finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Lint & test
