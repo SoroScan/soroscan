@@ -392,6 +392,26 @@ class TrackedContract(models.Model):
         db_index=True,
         help_text="Last ledger sequence that was indexed for this contract",
     )
+    class ContractType(models.TextChoices):
+        TOKEN = "token", "Token"
+        NFT = "nft", "NFT"
+        DEX = "dex", "DEX"
+        LENDING = "lending", "Lending"
+        CUSTOM = "custom", "Custom"
+
+    contract_type = models.CharField(
+        max_length=16,
+        choices=ContractType.choices,
+        null=True,
+        blank=True,
+        help_text="Kind of contract; unset is reported as 'custom'",
+    )
+    creator = models.CharField(
+        max_length=56,
+        null=True,
+        blank=True,
+        help_text="Stellar address that deployed the contract",
+    )
     is_active = models.BooleanField(default=True, help_text="Whether indexing is active")
     last_event_at = models.DateTimeField(
         null=True,

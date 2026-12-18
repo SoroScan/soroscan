@@ -288,6 +288,8 @@ class TrackedContractSerializer(serializers.ModelSerializer):
             "alias",
             "description",
             "network",
+            "contract_type",
+            "creator",
             "abi_schema",
             "json_schema",
             "is_active",

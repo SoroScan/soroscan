@@ -681,7 +681,7 @@ export class SoroScanClient {
   async testWebhook(webhookId: string): Promise<{ status: string }> {
     return this.#request<{ status: string }>(
       "POST",
-      `/api/webhooks/${encodeURIComponent(webhookId)}/test/`
+      `/v1/webhooks/${encodeURIComponent(webhookId)}/test`
     );
   }
 }

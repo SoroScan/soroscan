@@ -38,6 +38,7 @@ from rest_framework.pagination import PageNumberPagination
 import requests as http_requests
 
 from soroscan.throttles import IngestRateThrottle, UnauthenticatedIPRateThrottle
+from soroscan.ingest.services.webhook_test_delivery import send_test_webhook
 from soroscan.webhook_signing import build_x_signature_header, public_key_base64
 
 from .cache_utils import cache_result, get_or_set_json, query_cache_ttl, stable_cache_key, contracts_list_cache_ttl
@@ -1283,52 +1284,7 @@ class WebhookSubscriptionViewSet(viewsets.ModelViewSet):
         for the actual outcome.
         """
         webhook = self.get_object()
-        test_payload = {
-            "event_type": "test",
-            "payload": {"message": "This is a test webhook"},
-            "contract_id": webhook.contract.contract_id,
-            "timestamp": timezone.now().isoformat(),
-        }
-        payload_bytes = json.dumps(test_payload, sort_keys=True).encode("utf-8")
-        algorithm = (webhook.signature_algorithm or WebhookSubscription.SIGNATURE_SHA256).lower()
-        if algorithm == WebhookSubscription.SIGNATURE_SHA1:
-            digestmod = hashlib.sha1
-            prefix = "sha1"
-        else:
-            digestmod = hashlib.sha256
-            prefix = "sha256"
-        sig_hex = hmac.new(
-            webhook.secret.encode("utf-8"),
-            msg=payload_bytes,
-            digestmod=digestmod,
-        ).hexdigest()
-
-        headers = {
-            "Content-Type": "application/json",
-            "X-SoroScan-Signature": f"{prefix}={sig_hex}",
-            "X-SoroScan-Timestamp": timezone.now().isoformat(),
-        }
-        try:
-            headers["X-Signature"] = build_x_signature_header(payload_bytes)
-        except ValueError:
-            pass
-
-        try:
-            check_outbound_url(webhook.target_url)
-            http_requests.post(
-                webhook.target_url,
-                data=payload_bytes,
-                headers=headers,
-                timeout=10,
-                allow_redirects=False,
-            )
-        except http_requests.RequestException as exc:
-            logger.warning(
-                "Test webhook delivery to %s failed: %s",
-                webhook.target_url,
-                exc,
-                extra={"webhook_id": webhook.id},
-            )
+        send_test_webhook(webhook)
 
         return Response({"status": "test_webhook_queued"})
 

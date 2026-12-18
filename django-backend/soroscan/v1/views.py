@@ -7,7 +7,9 @@ These endpoints return the cursor-based pagination shape expected by
 from __future__ import annotations
 
 from django.db.models import Q
-from rest_framework import status
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -21,6 +23,103 @@ from soroscan.ingest.models import (
 )
 from soroscan.ingest.url_safety import UnsafeOutboundURL, check_outbound_url
 from soroscan.ingest.services.webhook_replay import create_replay_job
+from soroscan.ingest.services.webhook_test_delivery import send_test_webhook
+
+TAG = "Public API (v1)"
+
+ErrorBody = inline_serializer(
+    name="V1ErrorBody",
+    fields={"code": serializers.CharField(), "message": serializers.CharField()},
+)
+PageInfo = inline_serializer(
+    name="V1PageInfo",
+    fields={
+        "hasNextPage": serializers.BooleanField(),
+        "hasPreviousPage": serializers.BooleanField(),
+        "startCursor": serializers.CharField(allow_null=True),
+        "endCursor": serializers.CharField(allow_null=True),
+    },
+)
+EventItem = inline_serializer(
+    name="V1Event",
+    fields={
+        "id": serializers.CharField(),
+        "ledger": serializers.IntegerField(),
+        "ledgerClosedAt": serializers.DateTimeField(allow_null=True),
+        "txHash": serializers.CharField(),
+        "contractId": serializers.CharField(),
+        "type": serializers.CharField(),
+        "topics": serializers.ListField(child=serializers.DictField()),
+        "value": serializers.JSONField(),
+        "inSuccessfulContractCall": serializers.BooleanField(),
+        "pagingToken": serializers.CharField(),
+    },
+)
+ContractItem = inline_serializer(
+    name="V1Contract",
+    fields={
+        "id": serializers.CharField(),
+        "network": serializers.CharField(),
+        "type": serializers.ChoiceField(choices=["token", "nft", "dex", "lending", "custom"]),
+        "wasmHash": serializers.CharField(),
+        "creator": serializers.CharField(),
+        "createdAt": serializers.DateTimeField(allow_null=True),
+        "createdLedger": serializers.IntegerField(),
+        "lastActivityAt": serializers.DateTimeField(allow_null=True),
+        "totalEvents": serializers.IntegerField(),
+        "spec": serializers.JSONField(allow_null=True),
+        "verified": serializers.BooleanField(),
+        "verifiedAt": serializers.DateTimeField(allow_null=True),
+        "sourceCode": serializers.CharField(allow_null=True),
+        "label": serializers.CharField(),
+    },
+)
+WebhookItem = inline_serializer(
+    name="V1Webhook",
+    fields={
+        "id": serializers.CharField(),
+        "url": serializers.URLField(),
+        "triggers": serializers.ListField(child=serializers.CharField()),
+        "contractId": serializers.CharField(),
+        "status": serializers.ChoiceField(choices=["active", "paused", "failed"]),
+        "secret": serializers.CharField(),
+        "createdAt": serializers.DateTimeField(allow_null=True),
+        "lastDeliveredAt": serializers.DateTimeField(allow_null=True),
+        "failureCount": serializers.IntegerField(),
+    },
+)
+TransactionItem = inline_serializer(
+    name="V1Transaction",
+    fields={
+        "hash": serializers.CharField(),
+        "ledger": serializers.IntegerField(),
+        "createdAt": serializers.DateTimeField(allow_null=True),
+        "sourceAccount": serializers.CharField(),
+        "fee": serializers.CharField(),
+        "status": serializers.CharField(),
+        "operationCount": serializers.IntegerField(),
+        "envelopeXdr": serializers.CharField(),
+        "resultXdr": serializers.CharField(),
+        "metaXdr": serializers.CharField(),
+        "contractIds": serializers.ListField(child=serializers.CharField()),
+    },
+)
+
+
+def _page(name, item):
+    return inline_serializer(
+        name=name,
+        fields={
+            "items": serializers.ListField(child=item),
+            "pageInfo": PageInfo,
+            "totalCount": serializers.IntegerField(),
+        },
+    )
+
+
+_FIRST = OpenApiParameter("first", int, description="Page size, clamped to 0..200 (default 20).")
+_AFTER = OpenApiParameter("after", str, description="Return items after this cursor.")
+_BEFORE = OpenApiParameter("before", str, description="Return items before this cursor.")
 
 
 def _isoformat(value) -> str | None:
@@ -52,9 +151,9 @@ def _contract_to_sdk(contract: TrackedContract) -> dict:
     return {
         "id": contract.contract_id,
         "network": contract.network,
-        "type": "custom",
+        "type": contract.contract_type or "custom",
         "wasmHash": "",
-        "creator": "",
+        "creator": contract.creator or "",
         "createdAt": _isoformat(contract.created_at),
         "createdLedger": contract.last_indexed_ledger or 0,
         "lastActivityAt": _isoformat(contract.last_event_at),
@@ -98,6 +197,18 @@ def _parse_first(raw):
     return max(0, min(first, MAX_PAGE_SIZE))
 
 
+@extend_schema(
+    tags=[TAG],
+    summary="List events",
+    parameters=[
+        _FIRST,
+        _AFTER,
+        _BEFORE,
+        OpenApiParameter("contractId", str, description="Filter by contract ID."),
+        OpenApiParameter("eventType", str, description="Filter by event type."),
+    ],
+    responses={200: _page("V1EventPage", EventItem), 400: ErrorBody},
+)
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def list_events(request):
@@ -226,6 +337,11 @@ def list_events(request):
     )
 
 
+@extend_schema(
+    tags=[TAG],
+    summary="Get a contract",
+    responses={200: ContractItem, 404: ErrorBody},
+)
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def get_contract(request, contract_id: str):
@@ -259,6 +375,25 @@ def _dead_letter_entitlement_q(user) -> Q:
     )
 
 
+@extend_schema(
+    tags=[TAG],
+    summary="Bulk replay dead-letter webhooks",
+    request=inline_serializer(
+        name="V1BulkReplayRequest",
+        fields={"dead_letter_ids": serializers.ListField(child=serializers.IntegerField())},
+    ),
+    responses={
+        202: inline_serializer(
+            name="V1BulkReplayResponse",
+            fields={
+                "message": serializers.CharField(),
+                "job_ids": serializers.ListField(child=serializers.IntegerField()),
+            },
+        ),
+        400: OpenApiTypes.OBJECT,
+        403: OpenApiTypes.OBJECT,
+    },
+)
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def bulk_replay_dead_letters(request):
@@ -347,6 +482,34 @@ def bulk_replay_dead_letters(request):
     }, status=status.HTTP_202_ACCEPTED)
 
 
+@extend_schema(
+    tags=[TAG],
+    summary="Queue a dead-letter replay (staff only)",
+    request=inline_serializer(
+        name="V1DlqReplayRequest",
+        fields={
+            "delivery_ids": serializers.ListField(
+                child=serializers.IntegerField(), required=False
+            ),
+            "contract_id": serializers.CharField(required=False),
+        },
+    ),
+    responses={
+        202: inline_serializer(
+            name="V1DlqReplayResponse",
+            fields={
+                "message": serializers.CharField(),
+                "task_id": serializers.CharField(),
+                "delivery_ids": serializers.ListField(
+                    child=serializers.IntegerField(), allow_null=True
+                ),
+                "contract_id": serializers.CharField(allow_null=True),
+            },
+        ),
+        400: OpenApiTypes.OBJECT,
+        403: OpenApiTypes.OBJECT,
+    },
+)
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def replay_dlq_webhooks(request):
@@ -415,6 +578,22 @@ def _bool_param(raw):
     return str(raw).strip().lower() in {"1", "true", "yes"}
 
 
+@extend_schema(
+    tags=[TAG],
+    summary="List contracts",
+    parameters=[
+        _FIRST,
+        _AFTER,
+        _BEFORE,
+        OpenApiParameter("search", str, description="Partial name or contract ID."),
+        OpenApiParameter("verified", bool),
+        OpenApiParameter(
+            "type", str, enum=["token", "nft", "dex", "lending", "custom"]
+        ),
+        OpenApiParameter("creator", str, description="Creator address."),
+    ],
+    responses={200: _page("V1ContractPage", ContractItem), 400: ErrorBody},
+)
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def list_contracts(request):
@@ -425,9 +604,7 @@ def list_contracts(request):
     ``before`` (opaque cursors), ``search`` (name or contract id, partial),
     ``verified`` (true/false), ``type`` and ``creator``.
 
-    The backend does not record a contract's kind or creator yet, so every
-    contract reports ``type: "custom"`` and an empty creator. Filtering by any
-    other ``type``, or by a ``creator``, therefore matches nothing.
+    Contracts with no stored type report (and match the filter) ``custom``.
     """
     try:
         first = _parse_first(request.query_params.get("first"))
@@ -440,10 +617,17 @@ def list_contracts(request):
     queryset = TrackedContract.objects.all()
 
     contract_type = request.query_params.get("type")
-    if contract_type and contract_type != "custom":
-        queryset = queryset.none()
-    if request.query_params.get("creator"):
-        queryset = queryset.none()
+    if contract_type == "custom":
+        queryset = queryset.filter(
+            Q(contract_type="custom")
+            | Q(contract_type__isnull=True)
+            | Q(contract_type="")
+        )
+    elif contract_type:
+        queryset = queryset.filter(contract_type=contract_type)
+    creator = request.query_params.get("creator")
+    if creator:
+        queryset = queryset.filter(creator=creator)
 
     search = request.query_params.get("search")
     if search:
@@ -573,6 +757,36 @@ def _validate_url(url):
         return None, str(exc)
 
 
+@extend_schema(
+    tags=[TAG],
+    methods=["GET"],
+    summary="List webhooks",
+    responses={
+        200: inline_serializer(
+            name="V1WebhookList",
+            fields={
+                "items": serializers.ListField(child=WebhookItem),
+                "totalCount": serializers.IntegerField(),
+            },
+        )
+    },
+)
+@extend_schema(
+    tags=[TAG],
+    methods=["POST"],
+    summary="Create a webhook",
+    request=inline_serializer(
+        name="V1WebhookCreate",
+        fields={
+            "url": serializers.URLField(),
+            "triggers": serializers.ListField(child=serializers.CharField()),
+            "contractId": serializers.CharField(),
+            "secret": serializers.CharField(required=False, max_length=64),
+            "eventType": serializers.CharField(required=False),
+        },
+    ),
+    responses={201: WebhookItem, 400: ErrorBody, 404: ErrorBody},
+)
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def webhooks_collection(request):
@@ -621,6 +835,30 @@ def webhooks_collection(request):
     )
 
 
+_WEBHOOK_ID = OpenApiParameter("webhook_id", str, OpenApiParameter.PATH)
+
+
+@extend_schema(
+    tags=[TAG], methods=["GET"], summary="Get a webhook",
+    parameters=[_WEBHOOK_ID], responses={200: WebhookItem, 404: ErrorBody},
+)
+@extend_schema(
+    tags=[TAG], methods=["PATCH"], summary="Update a webhook",
+    parameters=[_WEBHOOK_ID],
+    request=inline_serializer(
+        name="V1WebhookUpdate",
+        fields={
+            "url": serializers.URLField(required=False),
+            "triggers": serializers.ListField(child=serializers.CharField(), required=False),
+            "status": serializers.ChoiceField(choices=["active", "paused"], required=False),
+        },
+    ),
+    responses={200: WebhookItem, 400: ErrorBody, 404: ErrorBody},
+)
+@extend_schema(
+    tags=[TAG], methods=["DELETE"], summary="Delete a webhook",
+    parameters=[_WEBHOOK_ID], responses={204: None, 404: ErrorBody},
+)
 @api_view(["GET", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
 def webhook_detail(request, webhook_id: str):
@@ -662,3 +900,84 @@ def webhook_detail(request, webhook_id: str):
     if update_fields:
         webhook.save(update_fields=update_fields)
     return Response(_webhook_to_sdk(webhook))
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Send a signed test delivery to a webhook",
+    parameters=[_WEBHOOK_ID],
+    request=None,
+    responses={
+        200: inline_serializer(
+            name="V1WebhookTestResponse", fields={"status": serializers.CharField()}
+        ),
+        400: ErrorBody,
+        404: ErrorBody,
+    },
+)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def webhook_test(request, webhook_id: str):
+    """Send a signed test payload to one of the caller's webhooks."""
+    if not str(webhook_id).isdigit():
+        return _not_found()
+    webhook = _visible_webhooks(request.user).filter(pk=int(webhook_id)).first()
+    if webhook is None:
+        return _not_found()
+    _, error = _validate_url(webhook.target_url)
+    if error:
+        return _bad_request(error)
+    send_test_webhook(webhook)
+    return Response({"status": "test_webhook_queued"})
+
+
+# ---------------------------------------------------------------------------
+# Transactions
+# ---------------------------------------------------------------------------
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get a transaction",
+    parameters=[OpenApiParameter("tx_hash", str, OpenApiParameter.PATH)],
+    responses={200: TransactionItem, 404: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def get_transaction(request, tx_hash: str):
+    """
+    Return a transaction reconstructed from its indexed events.
+
+    The backend stores no XDR, fee, source account or operation count, so those
+    fields are empty strings / ``0``. ``status`` is ``success`` because only
+    events of successful contract calls are indexed.
+    """
+    events = list(
+        ContractEvent.objects.select_related("contract")
+        .filter(tx_hash=tx_hash)
+        .order_by("ledger", "event_index", "id")
+    )
+    if not events:
+        return Response(
+            {"code": "NOT_FOUND", "message": "Transaction not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    contract_ids = []
+    for event in events:
+        if event.contract.contract_id not in contract_ids:
+            contract_ids.append(event.contract.contract_id)
+    return Response(
+        {
+            "hash": tx_hash,
+            "ledger": events[0].ledger,
+            "createdAt": _isoformat(events[0].timestamp),
+            "sourceAccount": "",
+            "fee": "",
+            "status": "success",
+            "operationCount": 0,
+            "envelopeXdr": "",
+            "resultXdr": "",
+            "metaXdr": "",
+            "contractIds": contract_ids,
+        }
+    )
