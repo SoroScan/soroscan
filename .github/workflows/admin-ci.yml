@@ -5,14 +5,14 @@ on:
     branches: [main, dev]
     paths:
       - "admin/**"
-      - "pnpm-lock.yaml"
+      - "package-lock.json"
       - "package.json"
       - ".github/workflows/admin-ci.yml"
   pull_request:
     branches: [main, dev]
     paths:
       - "admin/**"
-      - "pnpm-lock.yaml"
+      - "package-lock.json"
       - "package.json"
       - ".github/workflows/admin-ci.yml"
 
@@ -31,19 +31,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
 
       - name: Run lint
-        run: pnpm --dir admin run lint
+        run: npm --workspace admin run lint
 
       - name: Run tests
-        run: pnpm --dir admin run test
+        run: npm --workspace admin test
 
       - name: Build admin dashboard
-        run: pnpm --dir admin run build
+        run: npm --workspace admin run build
