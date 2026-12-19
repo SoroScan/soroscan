@@ -19,6 +19,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_control
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     extend_schema,
     extend_schema_view,
@@ -90,6 +91,7 @@ from .serializers import (
     OrganizationCorsSerializer,
     OrganizationCostSnapshotSerializer,
     RecordEventRequestSerializer,
+    RecordEventsBatchRequestSerializer,
     AddIndexerRequestSerializer,
     StructuredEventRequestSerializer,
     TeamMemberAddSerializer,
@@ -99,8 +101,9 @@ from .serializers import (
     WebhookReplayJobSerializer,
     WebhookReplayRequestSerializer,
     WebhookSubscriptionSerializer,
+    _is_valid_account_address,
 )
-from .stellar_client import SorobanClient
+from .stellar_client import SorobanClient, decode_total_events_from_result_xdr
 
 logger = logging.getLogger(__name__)
 
@@ -1676,6 +1679,81 @@ def record_event_view(request):
         )
 
 
+@extend_schema(
+    request=RecordEventsBatchRequestSerializer,
+    responses={
+        202: inline_serializer(
+            name="RecordEventsBatchResponse",
+            fields={
+                "status": serializers.CharField(),
+                "tx_hash": serializers.CharField(),
+                "transaction_status": serializers.CharField(),
+                "total_events": serializers.IntegerField(allow_null=True),
+            },
+        ),
+        400: inline_serializer(
+            name="RecordEventsBatchFailed",
+            fields={
+                "status": serializers.CharField(),
+                "error": serializers.CharField(allow_null=True),
+                "transaction_status": serializers.CharField(),
+                "total_events": serializers.IntegerField(allow_null=True),
+            },
+        ),
+        401: OpenApiTypes.OBJECT,
+        429: OpenApiTypes.OBJECT,
+        500: OpenApiTypes.OBJECT,
+    },
+)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@throttle_classes([IngestRateThrottle, AnonRateThrottle, UserRateThrottle])
+def record_events_batch_view(request):
+    """Record 1 to 25 events in a single SoroScan contract transaction (SC-29)."""
+    serializer = RecordEventsBatchRequestSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    entries = serializer.validated_data["events"]
+
+    try:
+        with tracer.start_as_current_span(
+            "event.record_batch",
+            attributes={"batch_size": len(entries)},
+        ):
+            client = SorobanClient()
+            result = client.record_events_batch(entries)
+
+        if result.success:
+            return Response(
+                {
+                    "status": "submitted",
+                    "tx_hash": result.tx_hash,
+                    "transaction_status": result.status,
+                    "total_events": decode_total_events_from_result_xdr(
+                        result.result_xdr
+                    ),
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
+        return Response(
+            {
+                "status": "failed",
+                "error": result.error,
+                "transaction_status": result.status,
+                "total_events": None,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except Exception as e:
+        logger.exception("Failed to record batch of %d events", len(entries))
+        return Response(
+            {"status": "error", "error": str(e)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
 @extend_schema(request=StructuredEventRequestSerializer)
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -1828,6 +1906,57 @@ def is_indexer_view(request):
         )
 
     return Response({"is_indexer": bool(value)})
+
+
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name="address",
+            type=str,
+            location=OpenApiParameter.PATH,
+            required=True,
+        ),
+    ],
+    responses={
+        200: inline_serializer(
+            name="IndexerStatsResponse",
+            fields={
+                "indexer": serializers.CharField(),
+                "events_recorded": serializers.IntegerField(),
+            },
+        ),
+        400: inline_serializer(
+            name="IndexerStatsError",
+            fields={
+                "status": serializers.CharField(),
+                "error": serializers.CharField(),
+            },
+        ),
+        401: OpenApiTypes.OBJECT,
+    },
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def indexer_stats_view(request, address: str):
+    """Return the number of events recorded on-chain by an indexer (SC-13)."""
+    if not _is_valid_account_address(address):
+        return Response(
+            {
+                "status": "error",
+                "error": "Must be a valid Stellar account address (G..., 56 characters).",
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    client = SorobanClient()
+    success, value = client.get_indexer_stats(address)
+    if not success:
+        return Response(
+            {"status": "error", "error": str(value)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    return Response({"indexer": address, "events_recorded": int(value)})
 
 
 @extend_schema(

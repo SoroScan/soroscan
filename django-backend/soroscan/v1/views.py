@@ -6,13 +6,16 @@ These endpoints return the cursor-based pagination shape expected by
 """
 from __future__ import annotations
 
+import logging
+
 from django.db.models import Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from soroscan.ingest.models import (
     ContractEvent,
@@ -21,10 +24,22 @@ from soroscan.ingest.models import (
     WebhookDeadLetter,
     WebhookSubscription,
 )
+from soroscan.ingest.serializers import (
+    RecordEventsBatchRequestSerializer,
+    _is_valid_account_address,
+)
+from soroscan.ingest.stellar_client import (
+    SorobanClient,
+    decode_total_events_from_result_xdr,
+)
+from soroscan.ingest.telemetry import tracer
 from soroscan.ingest.url_safety import UnsafeOutboundURL, check_outbound_url
 from soroscan.ingest.services.contract_health import build_contract_health
 from soroscan.ingest.services.webhook_replay import create_replay_job
 from soroscan.ingest.services.webhook_test_delivery import send_test_webhook
+from soroscan.throttles import IngestRateThrottle
+
+logger = logging.getLogger(__name__)
 
 TAG = "Public API (v1)"
 
@@ -1245,5 +1260,180 @@ def get_transaction(request, tx_hash: str):
             "resultXdr": "",
             "metaXdr": "",
             "contractIds": contract_ids,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# On-chain indexer statistics, batch recording, and contract status
+# ---------------------------------------------------------------------------
+
+IndexerStatsItem = inline_serializer(
+    name="V1IndexerStats",
+    fields={
+        "indexer": serializers.CharField(),
+        "eventsRecorded": serializers.IntegerField(),
+    },
+)
+ContractStatusItem = inline_serializer(
+    name="V1ContractStatus",
+    fields={
+        "paused": serializers.BooleanField(),
+        "admin": serializers.CharField(allow_null=True),
+        "totalEvents": serializers.IntegerField(),
+    },
+)
+BatchEventEntryInput = inline_serializer(
+    name="V1EventEntryInput",
+    fields={
+        "contractId": serializers.CharField(max_length=56),
+        "eventType": serializers.CharField(max_length=100),
+        "payloadHash": serializers.CharField(max_length=64),
+    },
+)
+RecordEventsBatchInput = inline_serializer(
+    name="V1RecordEventsBatchInput",
+    fields={
+        "events": serializers.ListField(
+            child=BatchEventEntryInput, min_length=1, max_length=25
+        ),
+    },
+)
+RecordEventsBatchOutput = inline_serializer(
+    name="V1RecordEventsBatchResponse",
+    fields={
+        "status": serializers.CharField(),
+        "totalEvents": serializers.IntegerField(allow_null=True),
+        "txHash": serializers.CharField(allow_null=True),
+        "transactionStatus": serializers.CharField(allow_null=True),
+        "error": serializers.CharField(allow_null=True),
+    },
+)
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get event recording statistics for an indexer (SC-13)",
+    parameters=[OpenApiParameter("address", str, OpenApiParameter.PATH)],
+    responses={200: IndexerStatsItem, 400: ErrorBody, 401: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_indexer_stats(request, address: str):
+    """Return the number of events recorded on-chain by ``address``."""
+    if not _is_valid_account_address(address):
+        return _bad_request(
+            "Must be a valid Stellar account address (G..., 56 characters)."
+        )
+
+    success, value = SorobanClient().get_indexer_stats(address)
+    if not success:
+        return _bad_request(str(value), code="CONTRACT_READ_FAILED")
+
+    return Response({"indexer": address, "eventsRecorded": int(value)})
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Record a batch of 1 to 25 events on-chain (SC-29)",
+    request=RecordEventsBatchInput,
+    responses={
+        202: RecordEventsBatchOutput,
+        400: RecordEventsBatchOutput,
+        401: ErrorBody,
+        429: ErrorBody,
+        500: ErrorBody,
+    },
+)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@throttle_classes([IngestRateThrottle, AnonRateThrottle, UserRateThrottle])
+def record_events_batch(request):
+    """Record 1 to 25 events in a single SoroScan contract transaction."""
+    raw_body = request.data if isinstance(request.data, dict) else {}
+    raw_events = raw_body.get("events")
+    if not isinstance(raw_events, list):
+        return _bad_request("events must be a list of 1 to 25 event objects.")
+
+    normalized_events = []
+    for index, item in enumerate(raw_events):
+        if not isinstance(item, dict):
+            return _bad_request(f"events[{index}] must be an object.")
+        normalized_events.append(
+            {
+                "contract_id": item.get("contractId"),
+                "event_type": item.get("eventType"),
+                "payload_hash": item.get("payloadHash"),
+            }
+        )
+
+    serializer = RecordEventsBatchRequestSerializer(
+        data={"events": normalized_events}
+    )
+    if not serializer.is_valid():
+        return _bad_request(
+            str(serializer.errors),
+            code="INVALID_ARGUMENT",
+        )
+
+    entries = serializer.validated_data["events"]
+
+    try:
+        with tracer.start_as_current_span(
+            "event.record_batch",
+            attributes={"batch_size": len(entries)},
+        ):
+            result = SorobanClient().record_events_batch(entries)
+
+        if result.success:
+            return Response(
+                {
+                    "status": "submitted",
+                    "totalEvents": decode_total_events_from_result_xdr(
+                        result.result_xdr
+                    ),
+                    "txHash": result.tx_hash,
+                    "transactionStatus": result.status,
+                    "error": None,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
+        return Response(
+            {
+                "status": "failed",
+                "totalEvents": None,
+                "txHash": result.tx_hash,
+                "transactionStatus": result.status,
+                "error": result.error,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except Exception as exc:
+        logger.exception("Failed to record batch of %d events", len(entries))
+        return Response(
+            {"code": "INTERNAL_ERROR", "message": str(exc)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get SoroScan core contract status (SC-28)",
+    responses={200: ContractStatusItem, 400: ErrorBody, 401: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def get_contract_status(request):
+    """Return the on-chain pause state, admin address, and total events."""
+    success, value = SorobanClient().get_contract_status()
+    if not success:
+        return _bad_request(str(value), code="CONTRACT_READ_FAILED")
+
+    return Response(
+        {
+            "paused": bool(value["paused"]),
+            "admin": value["admin"],
+            "totalEvents": int(value["total_events"]),
         }
     )

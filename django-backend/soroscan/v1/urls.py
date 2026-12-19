@@ -21,6 +21,9 @@ urlpatterns = [
     path("webhooks/<str:webhook_id>", views.webhook_detail, name="v1-webhook-detail"),
     path("webhooks/<str:webhook_id>/test", views.webhook_test, name="v1-webhook-test"),
     path("transactions/<str:tx_hash>", views.get_transaction, name="v1-transaction-detail"),
+    path("indexer-stats/<str:address>", views.get_indexer_stats, name="v1-indexer-stats"),
+    path("record-events-batch", views.record_events_batch, name="v1-record-events-batch"),
+    path("contract-status", views.get_contract_status, name="v1-contract-status"),
     path("webhooks/dead-letters/bulk-replay", views.bulk_replay_dead_letters, name="v1-webhook-bulk-replay"),
     # Issue #1406: batch replay of dead-lettered deliveries. The trailing
     # slash is optional so both `/webhooks/dlq/replay` and
