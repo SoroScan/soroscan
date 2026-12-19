@@ -1,6 +1,6 @@
 import type {
   SoroScanClientConfig,
-  SoroScanApiError,
+  SoroScanApiErrorResponse,
   ContractHealth,
   GetEventsParams,
   GetEventsResponse,
@@ -29,6 +29,7 @@ import type {
   RecordEventsBatchResponse,
   IndexerStats,
   ContractStatus,
+  ContractStats,
   AddIndexerParams,
   AddIndexerResponse,
   GetAdminResponse,
@@ -38,22 +39,29 @@ import { MAX_RECENT_EVENTS_LIMIT } from "./types.js";
 import { EventQueryBuilder, ContractQueryBuilder } from "./builder.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Error class
+// Error classes — re-exported from errors.ts for backward compatibility
 // ─────────────────────────────────────────────────────────────────────────────
 
-export class SoroScanError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
-  readonly details: Record<string, unknown> | undefined;
-
-  constructor(statusCode: number, apiError: SoroScanApiError) {
-    super(apiError.message);
-    this.name = "SoroScanError";
-    this.statusCode = statusCode;
-    this.code = apiError.code;
-    this.details = apiError.details;
-  }
-}
+export {
+  SoroScanError,
+  SoroScanApiError as SoroScanApiError,
+  SoroScanAuthenticationError,
+  SoroScanAuthorizationError,
+  SoroScanNotFoundError,
+  SoroScanRateLimitError,
+  SoroScanValidationError,
+  SoroScanServerError,
+  SoroScanNetworkError,
+  SoroScanTimeoutError,
+  SoroScanConnectionError,
+} from "./errors.js";
+import {
+  SoroScanError,
+  mapApiError,
+  SoroScanTimeoutError,
+  SoroScanConnectionError,
+  SoroScanValidationError,
+} from "./errors.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -64,33 +72,20 @@ function toQueryString(params: Record<string, unknown>): string {
     ([, v]) => v !== undefined && v !== null
   );
   if (entries.length === 0) return "";
-  const queryParts = entries.map(([key, value]) => 
-    `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`
-  );
-  return "?" + queryParts.join("&");
-}
-
-/**
- * True for errors raised when a request signal aborts, whether via an explicit
- * AbortController (name "AbortError") or AbortSignal.timeout (name
- * "TimeoutError"). Duck-typed on `name` because DOMException is not a reliable
- * `instanceof Error` across every runtime.
- */
-function isAbortError(err: unknown): boolean {
-  if (typeof err !== "object" || err === null || !("name" in err)) {
-    return false;
-  }
-  const { name } = err as { name: unknown };
-  return name === "AbortError" || name === "TimeoutError";
+  return "?" + new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Client
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Default User-Agent sent with every SDK request. */
+export const DEFAULT_USER_AGENT = "SoroScan-TS-SDK/1.4.0";
+
 export class SoroScanClient {
   readonly #baseUrl: string;
   readonly #apiKey: string | undefined;
+  readonly #userAgent: string;
   readonly #timeoutMs: number;
   readonly #maxRetries: number;
   readonly #initialDelayMs: number;
@@ -102,6 +97,7 @@ export class SoroScanClient {
     }
     this.#baseUrl = config.baseUrl.replace(/\/$/, "");
     this.#apiKey = config.apiKey;
+    this.#userAgent = config.userAgent ?? DEFAULT_USER_AGENT;
     this.#timeoutMs = config.timeoutMs ?? 10_000;
     this.#maxRetries = Math.max(0, Math.trunc(config.maxRetries ?? 3));
     this.#initialDelayMs = Math.max(0, config.initialDelayMs ?? 250);
@@ -124,6 +120,7 @@ export class SoroScanClient {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
+      "User-Agent": this.#userAgent,
     };
     if (this.#apiKey) {
       headers["Authorization"] = `Bearer ${this.#apiKey}`;
@@ -138,20 +135,32 @@ export class SoroScanClient {
     }
 
     for (let attempt = 0; ; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
       let response: Response;
 
       try {
         response = await fetch(url, {
           ...init,
-          signal: AbortSignal.timeout(this.#timeoutMs),
+          signal: controller.signal as RequestInit["signal"],
         });
       } catch (err) {
-        if (isAbortError(err)) {
-          throw new Error(
-            `SoroScanClient: request timed out after ${this.#timeoutMs}ms`
+        clearTimeout(timer);
+        if (err instanceof Error && err.name === "AbortError") {
+          throw new SoroScanTimeoutError(
+            `SoroScanClient: request timed out after ${this.#timeoutMs}ms`,
+            url,
+            this.#timeoutMs
           );
         }
-        throw err;
+        // Transport-level failure (DNS, connection refused, etc.)
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new SoroScanConnectionError(
+          `SoroScanClient: network error — ${msg}`,
+          url
+        );
+      } finally {
+        clearTimeout(timer);
       }
 
       const retryable =
@@ -177,11 +186,16 @@ export class SoroScanClient {
       const json = await response.json().catch(() => null);
 
       if (!response.ok) {
-        const apiError: SoroScanApiError = json ?? {
-          code: "UNKNOWN_ERROR",
-          message: `HTTP ${response.status} ${response.statusText}`,
-        };
-        throw new SoroScanError(response.status, apiError);
+        const body = (json as Record<string, unknown> | null) ?? {};
+        const code =
+          (body["code"] as string | undefined) ??
+          (body["error"] as string | undefined) ??
+          "unknown_error";
+        const message =
+          (body["message"] as string | undefined) ??
+          (body["detail"] as string | undefined) ??
+          `HTTP ${response.status} ${response.statusText}`;
+        throw mapApiError(response.status, code, message, body);
       }
 
       return json as T;
@@ -192,9 +206,6 @@ export class SoroScanClient {
 
   /**
    * Create a fluent event query builder (SC-10).
-   *
-   * @returns An `EventQueryBuilder` instance for constructing and executing
-   *   filtered event queries with a chainable API.
    *
    * @example
    * const result = await client
@@ -210,9 +221,6 @@ export class SoroScanClient {
 
   /**
    * Create a fluent contract query builder (SC-10).
-   *
-   * @returns A `ContractQueryBuilder` instance for constructing and executing
-   *   filtered contract queries with a chainable API.
    *
    * @example
    * const result = await client
@@ -231,10 +239,6 @@ export class SoroScanClient {
   /**
    * Retrieve a paginated list of contract events.
    *
-   * @param params - Optional filter and pagination options such as `contractId`,
-   *   `eventType`, `ledgerFrom`, `ledgerTo`, `first`, and `after`.
-   * @returns A `GetEventsResponse` containing matched events and pagination info.
-   *
    * @example
    * const result = await client.getEvents({ contractId: 'CCAAA...', first: 50 });
    * for (const event of result.items) { console.log(event.type, event.txHash); }
@@ -245,12 +249,7 @@ export class SoroScanClient {
     });
   }
 
-  /** Fetch events for several contracts with one indexed query.
-   *
-   * @param params - Object containing an array of contract IDs and optional
-   *   pagination / filter options.
-   * @returns A response object containing matched events grouped by contract.
-   */
+  /** Fetch events for several contracts with one indexed query. */
   async getEventsByContracts(
     params: GetEventsByContractsParams
   ): Promise<GetEventsByContractsResponse> {
@@ -262,10 +261,6 @@ export class SoroScanClient {
   /**
    * Submit an SC-38 structured event. The correlation ID makes retry handling
    * explicit: the contract rejects a repeated ID without publishing twice.
-   *
-   * @param params - Structured event parameters including `contractId`,
-   *   `eventType`, `payloadHash`, `schemaVersion`, and `correlationId`.
-   * @returns Submission result with `status`, `txHash`, and `transactionStatus`.
    */
   async recordStructuredEvent(
     params: RecordStructuredEventParams
@@ -275,7 +270,7 @@ export class SoroScanClient {
       tx_hash?: string;
       transaction_status: string;
       error?: string;
-    }>("POST", "/api/record/structured/", {
+    }>("POST", "/api/ingest/record/structured/", {
       body: {
         contract_id: params.contractId,
         event_type: params.eventType,
@@ -298,10 +293,6 @@ export class SoroScanClient {
   /**
    * Retrieve a paginated list of deployed contracts.
    *
-   * @param params - Optional filter and pagination options such as `type`,
-   *   `verified`, `search`, `first`, and `after`.
-   * @returns A `GetContractsResponse` containing matched contracts and pagination info.
-   *
    * @example
    * const result = await client.getContracts({ type: 'token', verified: true });
    */
@@ -316,9 +307,6 @@ export class SoroScanClient {
   /**
    * Retrieve details for a single contract by its address.
    *
-   * @param params - Object containing the `contractId` (Stellar contract address).
-   * @returns A `Contract` object with metadata, type, verification status, and stats.
-   *
    * @example
    * const contract = await client.getContract({ contractId: 'CCAAA...' });
    */
@@ -332,10 +320,6 @@ export class SoroScanClient {
 
   /**
    * Get recent events for a specific contract (SC-16).
-   *
-   * @param contractId - The Stellar contract address to query.
-   * @param limit - Maximum number of events to return (default: 100).
-   * @returns An array of `ContractEvent` objects, ordered most-recent-first.
    *
    * @example
    * const events = await client.getContractEvents('CCAAA...', 20);
@@ -355,11 +339,92 @@ export class SoroScanClient {
   }
 
   /**
-   * Get health status for a tracked contract (SC-16).
+   * Get the most recent events for a specific contract, newest first (SC-30).
    *
-   * @param contractId - The Stellar contract address to query.
-   * @returns A `ContractHealth` object with `status`, `lastChecked`, and
-   *   `consecutiveFailures` metrics.
+   * `limit` must be between 1 and `MAX_RECENT_EVENTS_LIMIT` (20). An
+   * out-of-range value is rejected before any request is sent.
+   *
+   * @example
+   * const events = await client.getContractRecentEvents('CCAAA...', 20);
+   * for (const event of events) {
+   *   console.log(event.event_type, event.timestamp);
+   * }
+   */
+  async getContractRecentEvents(
+    contractId: string,
+    limit: number = 10
+  ): Promise<import("./types.js").ContractEvent[]> {
+    if (!Number.isFinite(limit) || limit < 1 || limit > MAX_RECENT_EVENTS_LIMIT) {
+      throw new SoroScanValidationError(
+        `getContractRecentEvents: limit must be between 1 and ${MAX_RECENT_EVENTS_LIMIT}`,
+        "validation_error",
+        { field: "limit", value: limit },
+        "limit",
+        limit
+      );
+    }
+    const safeLimit = Math.trunc(limit);
+    return this.#request<import("./types.js").ContractEvent[]>(
+      "GET",
+      `/api/ingest/contracts/${encodeURIComponent(contractId)}/recent-events/`,
+      { query: { limit: safeLimit } }
+    );
+  }
+
+  /**
+   * Get aggregate statistics for a contract (SC-42).
+   *
+   * The backend `stats` action is keyed by the contract's database id (not its
+   * Stellar address), so `contractId` here is the database id. The returned
+   * `ContractStats.contractId` is the Stellar address reported by the API.
+   *
+   * @example
+   * const stats = await client.getContractStats('42');
+   * console.log(stats.totalEvents, stats.latestLedger);
+   */
+  async getContractStats(contractId: string): Promise<ContractStats> {
+    const raw = await this.#request<{
+      contract_id?: unknown;
+      name?: unknown;
+      total_events?: unknown;
+      unique_event_types?: unknown;
+      latest_ledger?: unknown;
+      last_activity?: unknown;
+    }>(
+      "GET",
+      `/api/ingest/contracts/${encodeURIComponent(contractId)}/stats/`
+    );
+
+    if (
+      !raw ||
+      typeof raw.contract_id !== "string" ||
+      typeof raw.name !== "string" ||
+      typeof raw.total_events !== "number" ||
+      typeof raw.unique_event_types !== "number"
+    ) {
+      throw new SoroScanValidationError(
+        "SoroScanClient: invalid contract stats response",
+        "invalid_response"
+      );
+    }
+
+    const latestLedger =
+      typeof raw.latest_ledger === "number" ? raw.latest_ledger : null;
+    const lastActivity =
+      typeof raw.last_activity === "string" ? raw.last_activity : null;
+
+    return {
+      contractId: raw.contract_id,
+      name: raw.name,
+      totalEvents: raw.total_events,
+      uniqueEventTypes: raw.unique_event_types,
+      latestLedger,
+      lastActivity,
+    };
+  }
+
+  /**
+   * Get health status for a tracked contract (SC-16).
    *
    * @example
    * const health = await client.getContractHealth('CCAAA...');
@@ -381,11 +446,6 @@ export class SoroScanClient {
    * Tags are short producer-defined classification strings (e.g. `["defi",
    * "token"]`) that allow off-chain indexers to filter events without decoding
    * the full payload. At most 4 tags may be supplied per event.
-   *
-   * @param params - Tagged event parameters including `contractId`, `eventType`,
-   *   `payloadHash`, and an optional `tags` array (max 4 items).
-   * @returns A `RecordTaggedEventResponse` with `status`, `txHash`,
-   *   `transactionStatus`, and the stored `tags`.
    *
    * @example
    * const result = await client.recordTaggedEvent({
@@ -424,10 +484,6 @@ export class SoroScanClient {
   /**
    * Retrieve a paginated list of transactions, optionally filtered by contract
    * or account.
-   *
-   * @param params - Optional filter and pagination options such as `contractId`,
-   *   `accountId`, `first`, and `after`.
-   * @returns A paginated response containing matching transactions.
    */
   async getTransactions(
     params: GetTransactionsParams = {}
@@ -439,9 +495,6 @@ export class SoroScanClient {
 
   /**
    * Retrieve a single transaction by hash.
-   *
-   * @param txHash - The hex-encoded transaction hash.
-   * @returns The matching `Transaction` object.
    */
   async getTransaction(
     txHash: string
@@ -453,9 +506,6 @@ export class SoroScanClient {
 
   /**
    * Retrieve a paginated list of ledgers.
-   *
-   * @param params - Optional pagination parameters such as `first` and `after`.
-   * @returns A paginated response containing ledger summaries.
    */
   async getLedgers(params: GetLedgersParams = {}): Promise<GetLedgersResponse> {
     return this.#request<GetLedgersResponse>("GET", "/v1/ledgers", {
@@ -465,9 +515,6 @@ export class SoroScanClient {
 
   /**
    * Retrieve a single ledger by sequence number.
-   *
-   * @param sequence - The ledger sequence number.
-   * @returns The matching `Ledger` object.
    */
   async getLedger(sequence: number): Promise<import("./types.js").Ledger> {
     return this.#request("GET", `/v1/ledgers/${sequence}`);
@@ -477,9 +524,6 @@ export class SoroScanClient {
 
   /**
    * Retrieve account details including balances and contract interaction count.
-   *
-   * @param params - Object containing the `accountId` (Stellar public key).
-   * @returns An `Account` object with balance and activity summary.
    */
   async getAccount(params: GetAccountParams): Promise<Account> {
     const { accountId } = params;
@@ -494,11 +538,6 @@ export class SoroScanClient {
   /**
    * Record multiple events in a single transaction (SC-29).
    * Maximum 25 events per batch.
-   *
-   * @param params - Object containing an `events` array of up to 25
-   *   `{ contractId, eventType, payloadHash }` entries.
-   * @returns A `RecordEventsBatchResponse` with `totalEvents` after the batch
-   *   is recorded.
    *
    * @example
    * const result = await client.recordEventsBatch({
@@ -519,35 +558,20 @@ export class SoroScanClient {
     );
   }
 
-  /**
-   * Check whether an address is an authorized indexer (SC-15).
-   *
-   * @param indexerAddress - The Stellar account address to check.
-   * @returns An `IsIndexerResponse` indicating whether the address is registered
-   *   and active as an indexer.
-   */
+  /** Check whether an address is an authorized indexer (SC-15). */
   async isIndexer(indexerAddress: string): Promise<IsIndexerResponse> {
     return this.#request<IsIndexerResponse>("GET", "/api/ingest/indexers/check/", {
       query: { indexer_address: indexerAddress },
     });
   }
 
-  /**
-   * Return the current SoroScan contract admin address (SC-15).
-   *
-   * @returns A `GetAdminResponse` containing the admin's Stellar account address.
-   */
+  /** Return the current SoroScan contract admin address (SC-15). */
   async getAdmin(): Promise<GetAdminResponse> {
     return this.#request<GetAdminResponse>("GET", "/api/ingest/contract/admin/");
   }
 
   /**
    * Authorize an indexer address on the SoroScan contract (SC-9).
-   *
-   * @param params - Object containing the `indexerAddress` (Stellar account
-   *   address) to register as an authorized indexer.
-   * @returns An `AddIndexerResponse` confirming the registration with the
-   *   submitted transaction hash and status.
    *
    * @example
    * const result = await client.addIndexer({
@@ -569,10 +593,6 @@ export class SoroScanClient {
   /**
    * Get event recording statistics for a specific indexer (SC-13).
    *
-   * @param indexer - The Stellar account address of the indexer to query.
-   * @returns An `IndexerStats` object containing `eventsRecorded` and other
-   *   activity counters for the specified indexer.
-   *
    * @example
    * const stats = await client.getIndexerStats('GABC...');
    * console.log('Events recorded:', stats.eventsRecorded);
@@ -580,15 +600,12 @@ export class SoroScanClient {
   async getIndexerStats(indexer: string): Promise<IndexerStats> {
     return this.#request<IndexerStats>("GET", `/v1/indexer-stats/${indexer}`);
   }
-  /**
+  /*
    * Get the contract's current pause/health status (SC-28).
    *
    * @example
    * const status = await client.getContractStatus();
    * console.log('Paused:', status.paused);
-   *
-   * @returns A `ContractStatus` object indicating whether event recording is
-   *   currently paused and other health metrics.
    */
   async getContractStatus(): Promise<ContractStatus> {
     return this.#request<ContractStatus>("GET", "/v1/contract-status");
@@ -596,11 +613,6 @@ export class SoroScanClient {
 
   /**
    * Create a new webhook subscription.
-   *
-   * @param params - Subscription options including `url`, `triggers` (event
-   *   types to listen for), and an optional `contractId` to scope notifications.
-   * @returns A `Webhook` object with the subscription ID, URL, triggers, and
-   *   the HMAC `secret` used to verify delivery payloads.
    *
    * @example
    * const webhook = await client.subscribeWebhook({
@@ -616,8 +628,6 @@ export class SoroScanClient {
 
   /**
    * List all webhook subscriptions for the authenticated API key.
-   *
-   * @returns A `WebhookListResponse` containing all registered webhook subscriptions.
    */
   async listWebhooks(): Promise<WebhookListResponse> {
     return this.#request<WebhookListResponse>("GET", "/v1/webhooks");
@@ -625,9 +635,6 @@ export class SoroScanClient {
 
   /**
    * Retrieve a single webhook by ID.
-   *
-   * @param webhookId - The unique webhook subscription identifier.
-   * @returns The matching `Webhook` object.
    */
   async getWebhook(webhookId: string): Promise<Webhook> {
     return this.#request<Webhook>(
@@ -638,10 +645,6 @@ export class SoroScanClient {
 
   /**
    * Update a webhook (URL, triggers, or status).
-   *
-   * @param webhookId - The unique webhook subscription identifier.
-   * @param params - Fields to update: `url`, `triggers`, and/or `active` status.
-   * @returns The updated `Webhook` object.
    */
   async updateWebhook(
     webhookId: string,
@@ -656,14 +659,29 @@ export class SoroScanClient {
 
   /**
    * Delete (unsubscribe) a webhook.
-   *
-   * @param webhookId - The unique webhook subscription identifier to remove.
-   * @returns `void` on success (HTTP 204 No Content).
    */
   async deleteWebhook(webhookId: string): Promise<void> {
     return this.#request<void>(
       "DELETE",
       `/v1/webhooks/${encodeURIComponent(webhookId)}`
+    );
+  }
+
+  /**
+   * Trigger a test delivery for an existing webhook subscription.
+   *
+   * The backend sends a synthetic test event to the webhook's target URL and
+   * returns immediately. The response status string mirrors the Python SDK
+   * (`"test_webhook_queued"`).
+   *
+   * @example
+   * const result = await client.testWebhook("wh_001");
+   * console.log(result.status); // "test_webhook_queued"
+   */
+  async testWebhook(webhookId: string): Promise<{ status: string }> {
+    return this.#request<{ status: string }>(
+      "POST",
+      `/v1/webhooks/${encodeURIComponent(webhookId)}/test`
     );
   }
 }

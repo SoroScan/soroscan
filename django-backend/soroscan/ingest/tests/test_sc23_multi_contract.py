@@ -33,3 +33,15 @@ class TestEventsByContracts:
         assert authenticated_client.post(url, {"contract_ids": []}, format="json").status_code == status.HTTP_400_BAD_REQUEST
         response = authenticated_client.post(url, {"contract_ids": ["C" + "A" * 55] * 11}, format="json")
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_accepts_the_sdk_default_timestamp_ordering(self, authenticated_client, user):
+        contract = TrackedContractFactory(owner=user)
+        ContractEventFactory(contract=contract, ledger=5, event_type="transfer")
+        for ordering in ("-timestamp", "timestamp"):
+            response = authenticated_client.post(
+                reverse("event-by-contracts"),
+                {"contract_ids": [contract.contract_id], "ordering": ordering},
+                format="json",
+            )
+            assert response.status_code == status.HTTP_200_OK, ordering
+            assert response.data["count"] == 1

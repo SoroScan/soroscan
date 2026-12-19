@@ -23,13 +23,14 @@ on:
 jobs:
   validate-scenarios:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install dependencies
         run: python -m pip install pytest PyYAML
@@ -47,6 +48,7 @@ jobs:
 
   django-failover:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -74,12 +76,12 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install dependencies and run failover simulations
         working-directory: django-backend
@@ -97,6 +99,7 @@ jobs:
 
   live-recovery-probes:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: [validate-scenarios, django-failover]
 
     services:
@@ -125,12 +128,12 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Start API server
         working-directory: django-backend
@@ -178,7 +181,7 @@ jobs:
 
       - name: Upload failover probe report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failover-probe-report
           path: tests/failover/results/ci-failover-summary.json

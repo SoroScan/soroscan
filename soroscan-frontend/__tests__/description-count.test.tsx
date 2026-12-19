@@ -1,14 +1,19 @@
-import { render, screen, fireEvent } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import "@testing-library/jest-dom"
 import { ContractForm } from "../app/contracts/[id]/components/ContractForm"
+import type { Contract } from "@/components/ingest/contract-types"
 
-const mockContract = {
+const mockContract: Contract = {
+  id: "1",
   contractId: "CA1234567890",
   name: "Test Contract",
   description: "",
   tags: [],
   status: "active",
+  eventCount: 0,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
 }
 
 describe("Description character count", () => {

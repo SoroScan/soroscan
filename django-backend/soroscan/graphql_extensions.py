@@ -12,6 +12,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 logger = logging.getLogger("soroscan.graphql")
+SLOW_RESOLVER_THRESHOLD_MS = 200
 
 
 def _get_authenticated_user(info: Info):
@@ -186,6 +187,12 @@ def log_graphql_resolver(func: Callable) -> Callable:
                 "status": status,
             }
 
+            if duration_ms > SLOW_RESOLVER_THRESHOLD_MS:
+                logger.warning(
+                    f"Slow GraphQL resolver: {query_name} in {duration_ms:.2f}ms",
+                    extra=extra,
+                )
+
             if error:
                 extra["error"] = str(error)
                 extra["stack_trace"] = traceback.format_exc()
@@ -277,12 +284,21 @@ class GraphQLRateLimitExtension(SchemaExtension):
             yield
             return
 
-        request = execution_context.context.get("request")
+        ctx = execution_context.context
+        # Context may be dict-like (Strawberry Django) or a plain object
+        # exposing ``.request`` (tests, custom views).
+        request = ctx.get("request") if hasattr(ctx, "get") else getattr(ctx, "request", None)
         if not request:
             yield
             return
 
-        client_ip = request.META.get("REMOTE_ADDR")
+        if hasattr(request, "META"):
+            client_ip = request.META.get("REMOTE_ADDR")
+        else:
+            # ASGI requests: use the peer address. X-Forwarded-For is supplied
+            # by the client, so trusting it would let callers evade the limit.
+            client = getattr(request, "scope", {}).get("client")
+            client_ip = client[0] if client else None
         if not client_ip:
             yield
             return

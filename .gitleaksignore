@@ -1,0 +1,2 @@
+# Fake signing secret in a mocked API response (test fixture, never a real key).
+d669d60a52c7b2ba1b148850bdf0fe22b4983783:soroscan-frontend/app/webhooks/__tests__/page.test.tsx:generic-api-key:98

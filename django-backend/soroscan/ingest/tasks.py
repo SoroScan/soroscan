@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from celery.signals import task_postrun, task_prerun, task_retry
 from django.conf import settings
+from .url_safety import check_outbound_url
 from django.core.cache import cache
 from django.db.models import Avg, Count, F, Max, Min
 from django.utils import timezone
@@ -45,7 +46,7 @@ from .cache_utils import (
     _SENTINEL,
 )
 from .telemetry import inject_trace_headers, payload_compression_ratio, tracer
-from .reorg import check_and_handle_reorg, is_event_deliverable
+from .reorg import check_and_handle_reorg, fetch_ledger_head, is_event_deliverable
 from .models import (
     BlacklistedContract,
     ContractABI,
@@ -911,7 +912,7 @@ def dispatch_webhook(self, subscription_id: int, event_id: int, replay: bool = F
             "payload": event.payload,
             "ledger": event.ledger,
             "event_index": event.event_index,
-            "tx_hash": event.tx_hash,
+            "tx_hash": getattr(event, "transaction_hash", getattr(event, "tx_hash", "")),
         }
         if replay:
             original_ts = event.timestamp
@@ -985,11 +986,13 @@ def dispatch_webhook(self, subscription_id: int, event_id: int, replay: bool = F
                     "attempt": attempt_number,
                 },
             ):
+                check_outbound_url(webhook.target_url)
                 response = requests.post(
                     webhook.target_url,
                     data=payload_bytes,
                     headers=headers,
                     timeout=timeout_value,
+                    allow_redirects=False,
                 )
             status_code = response.status_code
             elapsed_s = time.monotonic() - _start
@@ -1323,11 +1326,13 @@ def ping_webhook(self, subscription_id: int) -> dict:
     }
 
     try:
+        check_outbound_url(webhook.target_url)
         response = requests.post(
             webhook.target_url,
             data=payload_bytes,
             headers=headers,
             timeout=webhook.timeout_seconds,
+            allow_redirects=False,
         )
         success = response.status_code == 200
         logger.info(
@@ -1381,11 +1386,13 @@ def notify_contract_pause_state(
     notified = 0
     for webhook in webhooks:
         try:
+            check_outbound_url(webhook.target_url)
             requests.post(
                 webhook.target_url,
                 data=payload_bytes,
                 headers=headers,
                 timeout=webhook.timeout_seconds,
+                allow_redirects=False,
             )
             notified += 1
         except requests.RequestException as exc:
@@ -1554,6 +1561,8 @@ def _send_escalation_message(
     payload: dict[str, Any],
 ) -> None:
     timeout = getattr(settings, "WEBHOOK_ESCALATION_TIMEOUT_SECONDS", 10)
+    if channel in ("slack", "sms", "pagerduty"):
+        check_outbound_url(target)
     if channel == "slack":
         resp = requests.post(target, json={"text": message, "payload": payload}, timeout=timeout)
     elif channel == "sms":
@@ -1862,6 +1871,26 @@ def warm_contract_name_cache() -> int:
         },
     )
     return total
+
+
+@shared_task(
+    name="soroscan.ingest.tasks.emit_db_pool_metrics_task",
+    ignore_result=True,
+    soft_time_limit=30,
+    time_limit=45,
+)
+def emit_db_pool_metrics_task() -> None:
+    """Emit live DB connection pool metrics to Prometheus (issue #1289).
+
+    Reads from ``pg_stat_activity`` and updates gauges for total, active,
+    idle, wait_queue, and idle_in_transaction connection counts.  Intended
+    to run every 60 seconds via Celery beat.
+
+    This task is a no-op in non-PostgreSQL environments (e.g. SQLite in tests).
+    """
+    from soroscan.db_pool import emit_pool_metrics  # noqa: PLC0415
+
+    emit_pool_metrics()
 
 
 @shared_task
@@ -2314,6 +2343,26 @@ def alert_downstream_contract_change(contract_id: str, change_type: str = "modif
     return notified
 
 
+_LEDGER_RANGE_RE = re.compile(r"startLedger must be within the ledger range:\s*(\d+)\s*-\s*(\d+)")
+
+
+def _oldest_retained_ledger(exc: Exception) -> int | None:
+    """Return the lowest ledger the RPC still serves, parsed from its error."""
+    match = _LEDGER_RANGE_RE.search(str(exc))
+    return int(match.group(1)) if match else None
+
+
+_MAX_EMPTY_EVENT_PAGES = 40
+
+
+def _cursor_ledger(cursor: str | None) -> int | None:
+    """Ledger sequence encoded in a Soroban RPC event cursor (``<toid>-<n>``)."""
+    try:
+        return int(str(cursor).split("-")[0]) >> 32
+    except (TypeError, ValueError):
+        return None
+
+
 @shared_task(name="ingest.tasks.ingest_latest_events", soft_time_limit=120)
 def ingest_latest_events() -> int:
     """
@@ -2369,18 +2418,64 @@ def ingest_latest_events() -> int:
             logger.info("No active contracts to index", extra={})
             return 0
 
-        events_response = execute_with_circuit_breaker(
-            "horizon",
-            server.get_events,
-            start_ledger=int(cursor) if cursor.isdigit() else None,
-            filters=[
-                {
-                    "type": "contract",
-                    "contractIds": contract_ids,
-                }
-            ],
-            pagination={"limit": 100},
-        )
+        if not cursor.isdigit() or int(cursor) <= 0:
+            latest_head = fetch_ledger_head(server)
+            start_ledger = max(1, latest_head.sequence - 100)
+        else:
+            start_ledger = int(cursor)
+
+        event_filters = [{"type": "contract", "contractIds": contract_ids}]
+        try:
+            events_response = execute_with_circuit_breaker(
+                "horizon",
+                server.get_events,
+                start_ledger=start_ledger,
+                filters=event_filters,
+                limit=100,
+            )
+        except Exception as exc:
+            # A stale cursor (e.g. after downtime) falls outside the RPC's
+            # retention window. Resume from the oldest retained ledger.
+            oldest = _oldest_retained_ledger(exc)
+            if oldest is None or oldest <= start_ledger:
+                raise
+            logger.warning(
+                "Cursor %s is outside the RPC ledger range; resuming from %s",
+                start_ledger,
+                oldest,
+                extra={"start_ledger": start_ledger, "resume_ledger": oldest},
+            )
+            start_ledger = oldest
+            events_response = execute_with_circuit_breaker(
+                "horizon",
+                server.get_events,
+                start_ledger=start_ledger,
+                filters=event_filters,
+                limit=100,
+            )
+
+        # getEvents scans a bounded window of ledgers per call, so an empty page
+        # does not mean "no events": follow the RPC cursor until events turn up
+        # or the head of the chain is reached.
+        for _ in range(_MAX_EMPTY_EVENT_PAGES):
+            if events_response.events:
+                break
+            scanned_to = _cursor_ledger(getattr(events_response, "cursor", None))
+            latest = getattr(events_response, "latest_ledger", 0) or 0
+            if scanned_to is None or scanned_to >= latest:
+                break
+            events_response = execute_with_circuit_breaker(
+                "horizon",
+                server.get_events,
+                filters=event_filters,
+                cursor=events_response.cursor,
+                limit=100,
+            )
+        if not events_response.events:
+            head = getattr(events_response, "latest_ledger", 0) or 0
+            if isinstance(head, int) and head > start_ledger:
+                cursor_state.value = str(head)
+                cursor_state.save()
 
         network = _network_label()
         # Track distinct ledger sequences visited in this poll.
@@ -2417,21 +2512,21 @@ def ingest_latest_events() -> int:
                 continue
 
             # Check whitelist/blacklist filter before persisting
-            if not contract.should_ingest_event(event.type):
+            if not contract.should_ingest_event(getattr(event, "event_type", getattr(event, "type", "contract"))):
                 m.events_filtered_total.labels(
                     contract_id=_short_contract_id(contract.contract_id),
                     network=network,
                     filter_type=contract.event_filter_type,
-                    event_type=event.type,
+                    event_type=getattr(event, "event_type", getattr(event, "type", "contract")),
                 ).inc()
                 logger.debug(
                     "Event type '%s' filtered (%s) for contract %s — skipping",
-                    event.type,
+                    getattr(event, "event_type", getattr(event, "type", "contract")),
                     contract.event_filter_type,
                     contract.contract_id,
                     extra={
                         "contract_id": contract.contract_id,
-                        "event_type": event.type,
+                        "event_type": getattr(event, "event_type", getattr(event, "type", "contract")),
                     },
                 )
                 continue
@@ -2441,7 +2536,7 @@ def ingest_latest_events() -> int:
             if not validate_contract_payload_schema(
                 contract,
                 payload,
-                event.type,
+                getattr(event, "event_type", getattr(event, "type", "contract")),
                 ledger=event.ledger,
             ):
                 m.events_validation_failures_total.labels(
@@ -2451,7 +2546,7 @@ def ingest_latest_events() -> int:
                 continue
 
             passed, version_used = validate_event_payload(
-                contract, event.type, payload, ledger=event.ledger
+                contract, getattr(event, "event_type", getattr(event, "type", "contract")), payload, ledger=event.ledger
             )
             validation_status = "passed" if passed else "failed"
             schema_version = version_used
@@ -2474,10 +2569,10 @@ def ingest_latest_events() -> int:
                 if client is None:
                     client = SorobanClient()
 
-                invocation_data = client.get_invocation(event.tx_hash)
+                invocation_data = client.get_invocation(getattr(event, "transaction_hash", getattr(event, "tx_hash", "")))
                 if invocation_data.success:
                     invocation_record, _ = ContractInvocation.objects.get_or_create(
-                        tx_hash=event.tx_hash,
+                        tx_hash=getattr(event, "transaction_hash", getattr(event, "tx_hash", "")),
                         contract=contract,
                         defaults={
                             "caller": invocation_data.caller,
@@ -2490,14 +2585,14 @@ def ingest_latest_events() -> int:
             except Exception:
                 logger.warning(
                     "Failed to create invocation record for tx=%s",
-                    event.tx_hash,
+                    getattr(event, "transaction_hash", getattr(event, "tx_hash", "")),
                     exc_info=True,
                 )
 
             event_record, created = ContractEvent.objects.get_or_create(
-                tx_hash=event.tx_hash,
+                tx_hash=getattr(event, "transaction_hash", getattr(event, "tx_hash", "")),
                 ledger=event.ledger,
-                event_type=event.type,
+                event_type=getattr(event, "event_type", getattr(event, "type", "contract")),
                 defaults={
                     "contract": contract,
                     "payload": payload,
@@ -3378,10 +3473,12 @@ def _send_slack_alert(channel_or_url: str, payload: dict) -> None:
         f"```{json.dumps(payload['payload'], indent=2)[:800]}```"
     )
     timeout = getattr(settings, "SLACK_ALERT_TIMEOUT_SECONDS", 10)
+    check_outbound_url(channel_or_url)
     resp = requests.post(
         channel_or_url,
         json={"text": text},
         timeout=timeout,
+        allow_redirects=False,
     )
     resp.raise_for_status()
 
@@ -3408,7 +3505,8 @@ def _send_email_alert(to_addr: str, rule_name: str, payload: dict) -> None:
 
 
 def _send_webhook_alert(url: str, payload: dict) -> None:
-    resp = requests.post(url, json=payload, timeout=10)
+    check_outbound_url(url)
+    resp = requests.post(url, json=payload, timeout=10, allow_redirects=False)
     resp.raise_for_status()
 
 
@@ -3899,6 +3997,21 @@ def _check_single_contract_health(contract: TrackedContract, now=None, cutoff_1h
     health.last_checked_at = now
     health.save()
 
+    metrics = _get_metrics()
+    status_values = {
+        ContractHealthCheck.Status.HEALTHY: 0,
+        ContractHealthCheck.Status.DEGRADED: 1,
+        ContractHealthCheck.Status.FAILED: 2,
+    }
+    metrics.contract_health_status_gauge.labels(
+        contract_id=contract.contract_id
+    ).set(status_values[new_status])
+    if old_status != new_status:
+        metrics.contract_health_transitions_total.labels(
+            from_status=old_status,
+            to_status=new_status,
+        ).inc()
+
     if old_status == ContractHealthCheck.Status.HEALTHY and new_status in (
         ContractHealthCheck.Status.DEGRADED,
         ContractHealthCheck.Status.FAILED,
@@ -4033,16 +4146,36 @@ def _detect_anomaly(rule: RemediationRule, contract: TrackedContract) -> tuple[b
 
     elif cond_type == RemediationRule.CONDITION_WEBHOOK_FAILURE_BURST:
         window_minutes = cond.get("window_minutes", 60)
-        threshold = cond.get("failure_threshold", 3)
+        failure_threshold = cond.get("failure_threshold", 3)
+        failure_ratio_percent = float(cond.get("failure_ratio_percent", 50))
         cutoff = now - timedelta(minutes=window_minutes)
-        failures = WebhookDeliveryLog.objects.filter(
+        qs = WebhookDeliveryLog.objects.filter(
             subscription__contract=contract,
-            status=WebhookDeliveryLog.STATUS_FAILED,
             timestamp__gte=cutoff,
+        )
+        total = qs.count()
+        failed = qs.filter(
+            status__in=[
+                WebhookDeliveryLog.STATUS_FAILED,
+                WebhookDeliveryLog.STATUS_DEAD_LETTER,
+            ]
         ).count()
-        if failures >= threshold:
-            return True, {"type": cond_type, "failed": failures}
-        return False, {"type": cond_type, "failed": failures}
+        ratio = (failed / total * 100.0) if total > 0 else 0.0
+        triggered = failed >= failure_threshold or (
+            total >= failure_threshold and ratio >= failure_ratio_percent
+        )
+        return (
+            triggered,
+            {
+                "type": cond_type,
+                "window_minutes": window_minutes,
+                "failure_threshold": failure_threshold,
+                "failure_ratio_percent": failure_ratio_percent,
+                "total": total,
+                "failed": failed,
+                "ratio": ratio,
+            },
+        )
 
     elif cond_type == RemediationRule.CONDITION_RPC_UNAVAILABLE:
         window_minutes = cond.get("window_minutes", 60)
@@ -4102,7 +4235,8 @@ def evaluate_remediation_rules() -> dict[str, int]:
 
                     if rule.alert_target:
                         try:
-                            requests.post(rule.alert_target, json={"rule": rule.name, "contract": contract.contract_id, "snapshot": snapshot}, timeout=5)
+                            check_outbound_url(rule.alert_target)
+                            requests.post(rule.alert_target, json={"rule": rule.name, "contract": contract.contract_id, "snapshot": snapshot}, timeout=5, allow_redirects=False)
                         except Exception:
                             pass
                     alerted_count += 1

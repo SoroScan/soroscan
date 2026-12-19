@@ -1,6 +1,8 @@
 """
 Test settings for SoroScan project.
 """
+import os
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -48,6 +50,7 @@ MIDDLEWARE = [
     "soroscan.middleware.PlatformVersionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "soroscan.middleware_gzip.CustomGZipMiddleware",
+    "soroscan.middleware.CacheBustingMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -85,15 +88,40 @@ CHANNEL_LAYERS = {
 }
 
 # Database - use in-memory SQLite for tests
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
-    }
-}
+# Use the database named by TEST_DATABASE_URL (e.g. the Postgres service in CI)
+# so Postgres-only behaviour (statement timeouts, migration rollbacks, indexes)
+# is exercised; fall back to in-memory SQLite for fast local runs.
+_test_db_url = os.environ.get("TEST_DATABASE_URL")
+if _test_db_url:
+    import environ
 
-# PostgreSQL statement timeout in milliseconds (issue #1007).
-DATABASE_STATEMENT_TIMEOUT = 5000
+    DATABASES = {"default": environ.Env.db_url_config(_test_db_url)}
+else:
+    # Issue #1575 — relax durability guarantees for the in-memory test DB;
+    # the data never needs to survive a crash, so skip the fsync-equivalent
+    # work that PRAGMA synchronous=FULL (the sqlite3 default) would do.
+    from django.db.backends.signals import connection_created
+
+    def _tune_sqlite_test_pragmas(sender, connection, **kwargs):
+        if connection.vendor == "sqlite":
+            # Raw driver call: a Django cursor would be seen by query-timing wrappers.
+            connection.connection.execute("PRAGMA synchronous=OFF")
+
+    connection_created.connect(_tune_sqlite_test_pragmas)
+
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
+    }
+
+# Keep uploaded files created by tests out of the source tree.
+# Tests must not depend on DNS; the SSRF guard still blocks private literals.
+OUTBOUND_URL_ALLOW_PRIVATE = False
+OUTBOUND_URL_RESOLVE_DNS = False
+
+MEDIA_ROOT = tempfile.mkdtemp(prefix="soroscan-test-media-")
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = []
@@ -119,13 +147,15 @@ CACHES = {
     }
 }
 QUERY_CACHE_TTL_SECONDS = 60
+CONTRACTS_LIST_CACHE_TTL_SECONDS = 30
 PACT_PROVIDER_STATES_ENABLED = True
 
 # REST Framework
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "soroscan.exceptions.custom_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "soroscan.authentication.BearerJWTAuthentication",
+        "soroscan.authentication.APIKeyAuthentication",
     ],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
@@ -147,10 +177,12 @@ REST_FRAMEWORK = {
         "dedup_test": "1000/hour",
         "events_search": "1000/hour",
         "contract_stats": "1000/hour",
-        "db_explain": "1000/hour",
-        "unauthenticated_ip": "30/minute",
+        "db_explain": "100/minute",
+        "unauthenticated_ip": "1000/hour",
     },
 }
+
+DATABASE_STATEMENT_TIMEOUT = 5000
 
 
 
@@ -183,8 +215,11 @@ CELERY_BEAT_SCHEDULE = {}  # Disabled in tests — tasks run eagerly
 REDIS_URL = "redis://localhost:6379/0"
 
 # Stellar / Soroban Configuration
-SOROBAN_RPC_URL = "https://soroban-testnet.stellar.org"
-STELLAR_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015"
+# The Soroban E2E workflow points these at a local quickstart node.
+SOROBAN_RPC_URL = os.environ.get("SOROBAN_RPC_URL", "https://soroban-testnet.stellar.org")
+STELLAR_NETWORK_PASSPHRASE = os.environ.get(
+    "STELLAR_NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"
+)
 SOROSCAN_CONTRACT_ID = "C" + "A" * 55
 INDEXER_SECRET_KEY = ""
 

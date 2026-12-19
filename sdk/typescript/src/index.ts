@@ -1,4 +1,20 @@
-export { SoroScanClient, SoroScanError, Paginator } from "./client.js";
+export {
+  SoroScanClient,
+  DEFAULT_USER_AGENT,
+  // Error hierarchy — all classes exported for instanceof checks
+  SoroScanError,
+  SoroScanApiError,
+  SoroScanAuthenticationError,
+  SoroScanAuthorizationError,
+  SoroScanNotFoundError,
+  SoroScanRateLimitError,
+  SoroScanValidationError,
+  SoroScanServerError,
+  SoroScanNetworkError,
+  SoroScanTimeoutError,
+  SoroScanConnectionError,
+  Paginator,
+} from "./client.js";
 export { EventQueryBuilder, ContractQueryBuilder } from "./builder.js";
 export { verifyWebhookSignature } from "./webhookVerification.js";
 export { WebSocketClient } from "./websocket-client.js";
@@ -36,6 +52,8 @@ export type {
   GetContractParams,
   // SC-16: Contract health
   ContractHealth,
+  // SC-42: Contract aggregate statistics
+  ContractStats,
   // Transactions
   TransactionStatus,
   Transaction,
@@ -56,6 +74,8 @@ export type {
   SubscribeWebhookParams,
   UpdateWebhookParams,
   WebhookListResponse,
+  // SC-17: Contract event type info
+  ContractEventTypeInfo,
   // SC-29: Batch event recording
   EventEntry,
   RecordEventsBatchParams,
@@ -73,11 +93,11 @@ export type {
   ErrorCallback,
   ReconnectingCallback,
   EventFilter,
-  // Errors
-  SoroScanApiError,
+  // Errors (raw API response shape)
+  SoroScanApiErrorResponse,
 } from "./types.js";
 
-export * from "./features/sc36";
-export * from "./features/sc31";
-export * from "./features/sc21";
-export * from "./features/sc20";
+export * from "./features/sc36.js";
+export * from "./features/sc31.js";
+export * from "./features/sc21.js";
+export * from "./features/sc20.js";

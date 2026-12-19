@@ -83,7 +83,7 @@ def test_paginated_response_model(
     response = adapter.validate_python(response_data)
 
     assert response.count == 100
-    assert response.next == "https://api.test.soroscan.io/api/events/?page=2"
+    assert response.next == "https://api.test.soroscan.io/api/ingest/events/?page=2"
     assert response.previous is None
     assert len(response.results) == 1
     assert isinstance(response.results[0], TrackedContract)

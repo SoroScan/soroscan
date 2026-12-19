@@ -35,9 +35,9 @@ RECENT_EVENTS_RESPONSE = [_event("third", 102), _event("second", 101), _event("f
 
 
 def test_get_contract_recent_events(base_url: str, httpx_mock: HTTPXMock) -> None:
-    """get_contract_recent_events fetches from /api/contracts/<id>/recent-events/."""
+    """get_contract_recent_events fetches from /api/ingest/contracts/<id>/recent-events/."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=10",
+        url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=10",
         json=RECENT_EVENTS_RESPONSE,
     )
 
@@ -52,7 +52,7 @@ def test_get_contract_recent_events(base_url: str, httpx_mock: HTTPXMock) -> Non
 def test_get_contract_recent_events_custom_limit(base_url: str, httpx_mock: HTTPXMock) -> None:
     """A custom limit is forwarded as a query parameter."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=2",
+        url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=2",
         json=RECENT_EVENTS_RESPONSE[:2],
     )
 
@@ -65,7 +65,7 @@ def test_get_contract_recent_events_custom_limit(base_url: str, httpx_mock: HTTP
 def test_get_contract_recent_events_empty(base_url: str, httpx_mock: HTTPXMock) -> None:
     """An empty result set is a valid (non-error) response."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=10",
+        url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=10",
         json=[],
     )
 
@@ -91,7 +91,7 @@ def test_get_contract_recent_events_not_found(base_url: str, httpx_mock: HTTPXMo
     from soroscan.exceptions import SoroScanNotFoundError
 
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=10",
+        url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=10",
         json={"detail": "Not found."},
         status_code=404,
     )
@@ -107,7 +107,7 @@ def test_get_contract_recent_events_not_found(base_url: str, httpx_mock: HTTPXMo
 @pytest.mark.anyio
 async def test_async_get_contract_recent_events(base_url: str, httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=10",
+        url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=10",
         json=RECENT_EVENTS_RESPONSE,
     )
 

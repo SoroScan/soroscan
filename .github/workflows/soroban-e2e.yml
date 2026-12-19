@@ -53,7 +53,7 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Start stellar/quickstart local network (Soroban RPC + friendbot)
         uses: stellar/quickstart@main
@@ -64,13 +64,13 @@ jobs:
           health_retries: "60"
           health_interval: "10"
 
-      - name: Install Rust 1.81 (compatible with soroban-sdk 21 WASM target)
-        uses: dtolnay/rust-toolchain@1.81.0
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@1.85
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
 
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -90,9 +90,9 @@ jobs:
         run: bash scripts/soroban-e2e-setup.sh
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: django-backend/requirements.txt
 

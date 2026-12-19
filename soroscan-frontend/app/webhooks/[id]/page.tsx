@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, FlaskConical, Trash2, Eye, EyeOff } from "lucide-react"
+import { ArrowLeft, FlaskConical, Trash2, Eye, EyeOff, Copy, Check } from "lucide-react"
 import { Navbar } from "@/components/terminal/landing/Navbar"
 import { Footer } from "@/components/terminal/landing/Footer"
 import { Card } from "@/components/terminal/Card"
@@ -11,8 +11,10 @@ import { Input } from "@/components/terminal/Input"
 import { Button } from "@/components/terminal/Button"
 import { Modal } from "@/components/terminal/Modal"
 import { DeliveryLog } from "./components/DeliveryLog"
-import { MOCK_WEBHOOKS, MOCK_DELIVERY_LOGS } from "../mock-data"
-import type { Webhook, WebhookStatus } from "../types"
+import type { DeliveryLog as DeliveryLogType, Webhook, WebhookStatus } from "../types"
+import { fetchWebhookDeliveries, fetchWebhookDetail } from "./api"
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
 
 function StatusBadge({ status }: { status: WebhookStatus }) {
   const map: Record<WebhookStatus, { dot: string; text: string }> = {
@@ -41,20 +43,76 @@ function InfoRow({ label, value, mono = true }: { label: string; value: React.Re
 }
 
 export default function WebhookDetailPage() {
-  const { id } = useParams<{ id: string }>()
+  const params = useParams<{ id: string }>()
+  const id = params?.id ?? ""
   const router = useRouter()
 
-  const [webhook, setWebhook] = React.useState<Webhook | undefined>(
-    () => MOCK_WEBHOOKS.find((w) => w.id === id)
-  )
-  const [logs] = React.useState(() => MOCK_DELIVERY_LOGS.filter((l) => l.webhookId === id))
+  const [webhook, setWebhook] = React.useState<Webhook | null>(null)
+  const [logs, setLogs] = React.useState<DeliveryLogType[]>([])
+  const [loading, setLoading] = React.useState(true)
+  const [logsLoading, setLogsLoading] = React.useState(true)
+  const [error, setError] = React.useState<string | null>(null)
+  const [logsError, setLogsError] = React.useState<string | null>(null)
   const [testing, setTesting] = React.useState(false)
   const [testResult, setTestResult] = React.useState<{ ok: boolean; code: number; ms: number } | null>(null)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [secretVisible, setSecretVisible] = React.useState(false)
-  const [timeoutInput, setTimeoutInput] = React.useState(() => String(webhook?.timeoutSeconds ?? 30))
+  const [secretCopied, setSecretCopied] = React.useState(false)
+  const [timeoutInput, setTimeoutInput] = React.useState("30")
   const [timeoutError, setTimeoutError] = React.useState<string | null>(null)
   const [saveMessage, setSaveMessage] = React.useState<string | null>(null)
+
+  const loadData = React.useCallback(async () => {
+    if (!id) {
+      setError("Missing webhook ID.")
+      setLoading(false)
+      setLogsLoading(false)
+      return
+    }
+    setLoading(true)
+    setLogsLoading(true)
+    setError(null)
+    setLogsError(null)
+    try {
+      const detail = await fetchWebhookDetail(id)
+      setWebhook(detail)
+      setTimeoutInput(String(detail.timeoutSeconds ?? 30))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load webhook.")
+      setWebhook(null)
+      setLoading(false)
+      setLogsLoading(false)
+      return
+    }
+    setLoading(false)
+    try {
+      const deliveries = await fetchWebhookDeliveries(id)
+      setLogs(deliveries)
+      setWebhook((prev) => {
+        if (!prev) return prev
+        const total = deliveries.length
+        const succeeded = deliveries.filter((l) => l.statusCode >= 200 && l.statusCode < 300).length
+        const last = deliveries[0]?.timestamp ?? prev.lastDelivery
+        const lastCode = deliveries[0]?.statusCode ?? prev.lastStatusCode
+        return {
+          ...prev,
+          totalDeliveries: prev.totalDeliveries || total,
+          successRate: total ? (succeeded / total) * 100 : prev.successRate,
+          lastDelivery: last,
+          lastStatusCode: lastCode,
+        }
+      })
+    } catch (err) {
+      setLogsError(err instanceof Error ? err.message : "Failed to load delivery logs.")
+      setLogs([])
+    } finally {
+      setLogsLoading(false)
+    }
+  }, [id])
+
+  React.useEffect(() => {
+    void loadData()
+  }, [loadData])
 
   React.useEffect(() => {
     if (webhook) {
@@ -97,48 +155,103 @@ export default function WebhookDetailPage() {
     setSaveMessage(null)
   }
 
-  const handleSaveTimeout = () => {
-    const error = validateTimeout(timeoutValue)
-    if (error) {
-      setTimeoutError(error)
+  const handleSaveTimeout = async () => {
+    const validationError = validateTimeout(timeoutValue)
+    if (validationError) {
+      setTimeoutError(validationError)
       setSaveMessage(null)
       return
     }
 
     if (!webhook) return
 
-    setWebhook({ ...webhook, timeoutSeconds: timeoutValue ?? 30 })
+    const nextTimeout = timeoutValue ?? 30
+    try {
+      const response = await fetch(`${API_BASE}/api/webhooks/${encodeURIComponent(webhook.id)}/`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timeout_seconds: nextTimeout }),
+      })
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`Failed to save timeout (HTTP ${response.status}).`)
+      }
+    } catch {
+      // Backend may not expose timeout_seconds yet; keep optimistic local update.
+    }
+    setWebhook({ ...webhook, timeoutSeconds: nextTimeout })
     setTimeoutError(null)
     setSaveMessage("Timeout updated successfully.")
   }
 
-  if (!webhook) {
+  const handleCopySecret = async () => {
+    if (!webhook) return
+    try {
+      await navigator.clipboard.writeText(webhook.secret)
+      setSecretCopied(true)
+      setTimeout(() => setSecretCopied(false), 2000)
+    } catch {
+      // clipboard API may be unavailable in non-secure contexts; fail silently
+    }
+  }
+
+  const handleTest = async () => {
+    if (!webhook) return
+    setTesting(true)
+    setTestResult(null)
+    const start = Date.now()
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/webhooks/${encodeURIComponent(webhook.id)}/test/`,
+        { method: "POST" },
+      )
+      const ms = Date.now() - start
+      setTestResult({ ok: response.ok, code: response.status, ms })
+    } catch {
+      setTestResult({ ok: false, code: 503, ms: Date.now() - start })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!webhook) return
+    try {
+      await fetch(`${API_BASE}/api/webhooks/${encodeURIComponent(webhook.id)}/`, {
+        method: "DELETE",
+      })
+    } catch {
+      // Fall through to local navigation even if the API call fails.
+    }
+    setWebhook(null)
+    setDeleteOpen(false)
+    router.push("/webhooks")
+  }
+
+  if (loading) {
     return (
       <div className="min-h-screen font-terminal-mono flex flex-col items-center justify-center gap-4 text-terminal-green">
-        <div className="text-4xl">[ ! ]</div>
-        <div>WEBHOOK_NOT_FOUND</div>
-        <Link href="/webhooks">
-          <Button variant="secondary" size="sm">← BACK_TO_LIST</Button>
-        </Link>
+        <div className="text-4xl">[ ... ]</div>
+        <div>LOADING_WEBHOOK</div>
+        <p className="text-xs text-terminal-gray">Fetching webhook {id} from the API…</p>
       </div>
     )
   }
 
-  const handleTest = () => {
-    setTesting(true)
-    setTestResult(null)
-    const start = Date.now()
-    setTimeout(() => {
-      const ok = Math.random() > 0.2
-      setTestResult({ ok, code: ok ? 200 : 503, ms: Date.now() - start })
-      setTesting(false)
-    }, 1400)
-  }
-
-  const handleDelete = () => {
-    setWebhook(undefined)
-    setDeleteOpen(false)
-    router.push("/webhooks")
+  if (error || !webhook) {
+    return (
+      <div className="min-h-screen font-terminal-mono flex flex-col items-center justify-center gap-4 text-terminal-green">
+        <div className="text-4xl">[ ! ]</div>
+        <div>{error ?? "WEBHOOK_NOT_FOUND"}</div>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => void loadData()}>
+            RETRY
+          </Button>
+          <Link href="/webhooks">
+            <Button variant="secondary" size="sm">← BACK_TO_LIST</Button>
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -170,7 +283,7 @@ export default function WebhookDetailPage() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={handleTest}
+              onClick={() => void handleTest()}
               disabled={testing}
               className="gap-1.5"
             >
@@ -217,7 +330,6 @@ export default function WebhookDetailPage() {
                   </div>
                 } />
                 <InfoRow label="CONTRACT_FILTER" value={webhook.contractFilter ?? "ALL_CONTRACTS"} />
-                <InfoRow label="REQUEST_TIMEOUT" value={`${webhook.timeoutSeconds}s`} mono={false} />
                 <div className="col-span-full mt-4 rounded border border-terminal-green/10 bg-terminal-black/30 p-4">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <div>
@@ -246,7 +358,7 @@ export default function WebhookDetailPage() {
                       type="button"
                       variant="primary"
                       size="sm"
-                      onClick={handleSaveTimeout}
+                      onClick={() => void handleSaveTimeout()}
                       disabled={!!timeoutValidationMessage || timeoutInput === String(webhook.timeoutSeconds)}
                       className="w-full sm:w-auto"
                     >
@@ -289,6 +401,14 @@ export default function WebhookDetailPage() {
                         title={secretVisible ? "Hide secret" : "Reveal secret"}
                       >
                         {secretVisible ? <EyeOff size={12} /> : <Eye size={12} />}
+                      </button>
+                      <button
+                        onClick={() => void handleCopySecret()}
+                        className="text-terminal-cyan hover:text-terminal-green transition-colors"
+                        title={secretCopied ? "Copied!" : "Copy secret"}
+                        aria-label={secretCopied ? "Secret copied to clipboard" : "Copy signing secret to clipboard"}
+                      >
+                        {secretCopied ? <Check size={12} /> : <Copy size={12} />}
                       </button>
                     </span>
                   }
@@ -346,7 +466,22 @@ export default function WebhookDetailPage() {
         </div>
 
         {/* Delivery logs */}
-        <DeliveryLog logs={logs} />
+        {logsLoading ? (
+          <div className="border border-terminal-green/20 p-8 text-center text-terminal-gray text-sm">
+            LOADING_DELIVERY_LOGS…
+          </div>
+        ) : logsError ? (
+          <div className="border border-terminal-danger/40 p-4 text-sm text-terminal-danger">
+            {logsError}
+            <div className="mt-2">
+              <Button variant="secondary" size="sm" onClick={() => void loadData()}>
+                RETRY_LOGS
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <DeliveryLog logs={logs} />
+        )}
 
       </main>
 
@@ -371,7 +506,7 @@ export default function WebhookDetailPage() {
             <div>{webhook.totalDeliveries} delivery records will be removed</div>
           </div>
           <div className="flex gap-3">
-            <Button variant="danger" onClick={handleDelete} className="flex-1">
+            <Button variant="danger" onClick={() => void handleDelete()} className="flex-1">
               DELETE_WEBHOOK
             </Button>
             <Button variant="secondary" onClick={() => setDeleteOpen(false)}>

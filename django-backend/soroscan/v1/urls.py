@@ -4,7 +4,23 @@ from . import views
 
 urlpatterns = [
     path("events", views.list_events, name="v1-events"),
+    path("events/by-contracts", views.events_by_contracts, name="v1-events-by-contracts"),
+    path("contracts", views.list_contracts, name="v1-contracts"),
     path("contracts/<str:contract_id>", views.get_contract, name="v1-contract-detail"),
+    path(
+        "contracts/<str:contract_id>/events",
+        views.list_contract_events,
+        name="v1-contract-events",
+    ),
+    path(
+        "contracts/<str:contract_id>/health",
+        views.get_contract_health,
+        name="v1-contract-health",
+    ),
+    path("webhooks", views.webhooks_collection, name="v1-webhooks"),
+    path("webhooks/<str:webhook_id>", views.webhook_detail, name="v1-webhook-detail"),
+    path("webhooks/<str:webhook_id>/test", views.webhook_test, name="v1-webhook-test"),
+    path("transactions/<str:tx_hash>", views.get_transaction, name="v1-transaction-detail"),
     path("webhooks/dead-letters/bulk-replay", views.bulk_replay_dead_letters, name="v1-webhook-bulk-replay"),
     # Issue #1406: batch replay of dead-lettered deliveries. The trailing
     # slash is optional so both `/webhooks/dlq/replay` and

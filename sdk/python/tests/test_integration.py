@@ -22,7 +22,7 @@ def test_complete_workflow(
     """Test a complete workflow: create contract, query events, create webhook."""
     # Mock contract creation
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/",
+        url=f"{base_url}/api/ingest/contracts/",
         json=sample_contract_data,
         status_code=201,
     )
@@ -32,7 +32,7 @@ def test_complete_workflow(
     events_response["results"] = [sample_event_data]
     httpx_mock.add_response(
         url=(
-            f"{base_url}/api/events/?page=1&page_size=50&ordering=-timestamp"
+            f"{base_url}/api/ingest/events/?page=1&page_size=50&ordering=-timestamp"
             "&contract__contract_id=CCAAA111222333444555666777888999AAABBBCCCDDDEEEFFF"
             "&event_type=transfer"
         ),
@@ -41,7 +41,7 @@ def test_complete_workflow(
 
     # Mock webhook creation
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/",
+        url=f"{base_url}/api/ingest/webhooks/",
         json=sample_webhook_data,
         status_code=201,
     )
@@ -56,7 +56,7 @@ def test_complete_workflow(
         "last_activity": "2026-01-01T12:00:00Z",
     }
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/1/stats/",
+        url=f"{base_url}/api/ingest/contracts/1/stats/",
         json=stats_data,
     )
 
@@ -101,24 +101,24 @@ def test_pagination_workflow(
     # Mock page 1
     page1_response = {
         "count": 150,
-        "next": f"{base_url}/api/events/?page=2",
+        "next": f"{base_url}/api/ingest/events/?page=2",
         "previous": None,
         "results": [sample_event_data] * 50,
     }
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/?page=1&page_size=50&ordering=-timestamp",
+        url=f"{base_url}/api/ingest/events/?page=1&page_size=50&ordering=-timestamp",
         json=page1_response,
     )
 
     # Mock page 2
     page2_response = {
         "count": 150,
-        "next": f"{base_url}/api/events/?page=3",
-        "previous": f"{base_url}/api/events/?page=1",
+        "next": f"{base_url}/api/ingest/events/?page=3",
+        "previous": f"{base_url}/api/ingest/events/?page=1",
         "results": [sample_event_data] * 50,
     }
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/?page=2&page_size=50&ordering=-timestamp",
+        url=f"{base_url}/api/ingest/events/?page=2&page_size=50&ordering=-timestamp",
         json=page2_response,
     )
 
@@ -126,11 +126,11 @@ def test_pagination_workflow(
     page3_response = {
         "count": 150,
         "next": None,
-        "previous": f"{base_url}/api/events/?page=2",
+        "previous": f"{base_url}/api/ingest/events/?page=2",
         "results": [sample_event_data] * 50,
     }
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/?page=3&page_size=50&ordering=-timestamp",
+        url=f"{base_url}/api/ingest/events/?page=3&page_size=50&ordering=-timestamp",
         json=page3_response,
     )
 
@@ -163,7 +163,7 @@ def test_event_filtering_workflow(
 
     httpx_mock.add_response(
         url=(
-            f"{base_url}/api/events/?page=1&page_size=50&ordering=-ledger"
+            f"{base_url}/api/ingest/events/?page=1&page_size=50&ordering=-ledger"
             "&contract__contract_id=CCAAA111222333444555666777888999AAABBBCCCDDDEEEFFF"
             "&event_type=transfer&ledger__gte=100000&ledger__lte=200000"
             "&validation_status=passed"
@@ -194,7 +194,7 @@ def test_webhook_management_workflow(
     """Test webhook creation, update, test, and deletion."""
     # Mock webhook creation
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/",
+        url=f"{base_url}/api/ingest/webhooks/",
         json=sample_webhook_data,
         status_code=201,
     )
@@ -203,19 +203,19 @@ def test_webhook_management_workflow(
     updated_webhook = sample_webhook_data.copy()
     updated_webhook["is_active"] = False
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/1/",
+        url=f"{base_url}/api/ingest/webhooks/1/",
         json=updated_webhook,
     )
 
     # Mock webhook test
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/1/test/",
+        url=f"{base_url}/api/ingest/webhooks/1/test/",
         json={"status": "test_webhook_queued"},
     )
 
     # Mock webhook deletion
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/1/",
+        url=f"{base_url}/api/ingest/webhooks/1/",
         status_code=204,
     )
 
@@ -257,7 +257,7 @@ async def test_async_concurrent_workflow(
         data["id"] = i
         data["name"] = f"Contract {i}"
         httpx_mock.add_response(
-            url=f"{base_url}/api/contracts/{i}/",
+            url=f"{base_url}/api/ingest/contracts/{i}/",
             json=data,
         )
 

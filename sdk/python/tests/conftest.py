@@ -74,7 +74,7 @@ def sample_paginated_response() -> dict:
     """Sample paginated response structure."""
     return {
         "count": 100,
-        "next": "https://api.test.soroscan.io/api/events/?page=2",
+        "next": "https://api.test.soroscan.io/api/ingest/events/?page=2",
         "previous": None,
         "results": [],
     }

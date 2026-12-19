@@ -109,7 +109,8 @@ class JwtAuthAcceptanceTests(TestCase):
         )
         # decode raises if the key is wrong
         payload = backend.decode(str(token))
-        self.assertEqual(payload["user_id"], self.user.pk)
+        # simplejwt >= 5.5 stores the user id as a string (JWT convention).
+        self.assertEqual(str(payload["user_id"]), str(self.user.pk))
 
     # ------------------------------------------------------------------
     # AC6: Token refresh endpoint works

@@ -55,7 +55,7 @@ fn assert_topics(env: &Env, event: &Emitted, expected_len: u32, first: Symbol, s
 /// Registers the contract, initializes it, and authorizes `indexer`.
 fn setup(env: &Env) -> (Address, Address, Address) {
     env.mock_all_auths();
-    let contract_id = env.register_contract(None, SoroScanCore);
+    let contract_id = env.register(SoroScanCore, ());
     let client = SoroScanCoreClient::new(env, &contract_id);
     let admin = Address::generate(env);
     let indexer = Address::generate(env);
@@ -72,7 +72,7 @@ fn setup(env: &Env) -> (Address, Address, Address) {
 fn add_indexer_event_topics_and_payload() {
     let env = Env::default();
     env.mock_all_auths();
-    let contract_id = env.register_contract(None, SoroScanCore);
+    let contract_id = env.register(SoroScanCore, ());
     let client = SoroScanCoreClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
     let indexer = Address::generate(&env);
@@ -107,8 +107,12 @@ fn remove_indexer_event_topics_and_payload() {
 
     client.remove_indexer(&admin, &indexer);
 
-    assert_eq!(event_count(&env), 2, "add_indexer + remove_indexer");
-    let event = event_at(&env, 1);
+    assert_eq!(
+        event_count(&env),
+        1,
+        "only the last invocation's events are visible"
+    );
+    let event = event_at(&env, 0);
     assert_topics(
         &env,
         &event,
@@ -130,7 +134,7 @@ fn pause_indexer_event_topics_and_payload() {
 
     client.pause_indexer(&admin, &indexer);
 
-    let event = event_at(&env, 1);
+    let event = event_at(&env, 0);
     assert_topics(
         &env,
         &event,
@@ -153,8 +157,8 @@ fn resume_indexer_event_topics_and_payload() {
     client.pause_indexer(&admin, &indexer);
     client.resume_indexer(&admin, &indexer);
 
-    assert_eq!(event_count(&env), 3, "add + pause + resume");
-    let event = event_at(&env, 2);
+    assert_eq!(event_count(&env), 1, "resume_indexer only");
+    let event = event_at(&env, 0);
     assert_topics(
         &env,
         &event,
@@ -177,8 +181,12 @@ fn transfer_admin_event_payload_carries_both_addresses() {
 
     client.transfer_admin(&admin, &new_admin);
 
-    assert_eq!(event_count(&env), 2, "add_indexer + transfer_admin");
-    let event = event_at(&env, 1);
+    assert_eq!(
+        event_count(&env),
+        1,
+        "only the last invocation's events are visible"
+    );
+    let event = event_at(&env, 0);
     assert_topics(
         &env,
         &event,
@@ -200,7 +208,7 @@ fn pause_contract_event_topics_and_payload() {
 
     client.pause(&admin);
 
-    let event = event_at(&env, 1);
+    let event = event_at(&env, 0);
     assert_topics(
         &env,
         &event,
@@ -223,8 +231,8 @@ fn unpause_contract_event_topics_and_payload() {
     client.pause(&admin);
     client.unpause(&admin);
 
-    assert_eq!(event_count(&env), 3, "add_indexer + pause + unpause");
-    let event = event_at(&env, 2);
+    assert_eq!(event_count(&env), 1, "unpause only");
+    let event = event_at(&env, 0);
     assert_topics(
         &env,
         &event,
@@ -243,24 +251,30 @@ fn rejected_calls_publish_no_events() {
     let env = Env::default();
     let (contract_id, _, _) = setup(&env);
     let client = SoroScanCoreClient::new(&env, &contract_id);
-    let before = event_count(&env);
 
     let stranger = Address::generate(&env);
     let target = Address::generate(&env);
     let payload_hash = BytesN::from_array(&env, &[7u8; 32]);
 
+    // `events().all()` holds only the latest invocation, so check after each call.
     assert!(client.try_add_indexer(&stranger, &stranger).is_err());
+    assert_eq!(
+        event_count(&env),
+        0,
+        "rejected add_indexer must not emit events"
+    );
     assert!(client
         .try_record_event(&stranger, &target, &symbol_short!("swap"), &payload_hash)
         .is_err());
-    assert!(client.try_pause(&stranger).is_err());
-    assert!(client.try_init(&stranger).is_err());
-
     assert_eq!(
         event_count(&env),
-        before,
-        "rejected calls must not emit events"
+        0,
+        "rejected record_event must not emit events"
     );
+    assert!(client.try_pause(&stranger).is_err());
+    assert_eq!(event_count(&env), 0, "rejected pause must not emit events");
+    assert!(client.try_init(&stranger).is_err());
+    assert_eq!(event_count(&env), 0, "rejected init must not emit events");
 }
 
 // ---------------------------------------------------------------------------
@@ -280,8 +294,12 @@ fn record_event_topics_and_event_record_payload() {
 
     client.record_event(&indexer, &target, &symbol_short!("swap"), &payload_hash);
 
-    assert_eq!(event_count(&env), 2, "add_indexer + record_event");
-    let event = event_at(&env, 1);
+    assert_eq!(
+        event_count(&env),
+        1,
+        "only the last invocation's events are visible"
+    );
+    let event = event_at(&env, 0);
     assert_eq!(event.0, contract_id, "event is attributed to the contract");
     assert_topics(
         &env,
@@ -310,7 +328,7 @@ fn record_event_payload_matches_stored_record() {
     let payload_hash = BytesN::from_array(&env, &[0x11; 32]);
     client.record_event(&indexer, &target, &symbol_short!("mint"), &payload_hash);
 
-    let event = event_at(&env, 1);
+    let event = event_at(&env, 0);
     let emitted_record = EventRecord::try_from_val(&env, &event.2).expect("payload is a record");
     let stored = client
         .latest_by_type(&symbol_short!("mint"))
@@ -348,10 +366,10 @@ fn record_structured_event_topics_and_payload() {
 
     assert_eq!(
         event_count(&env),
-        2,
-        "add_indexer + record_structured_event"
+        1,
+        "only the last invocation's events are visible"
     );
-    let event = event_at(&env, 1);
+    let event = event_at(&env, 0);
     assert_eq!(event.0, contract_id);
     assert_topics(
         &env,
@@ -375,6 +393,21 @@ fn record_structured_event_topics_and_payload() {
     assert_eq!(record.correlation_id, correlation_id);
     assert_eq!(record.ledger, 99);
     assert_eq!(record.timestamp, 555_000);
+
+    let stored = client
+        .structured_by_correlation(&correlation_id)
+        .expect("structured record stored by correlation ID");
+    assert_eq!(stored, record);
+}
+
+#[test]
+fn structured_by_correlation_returns_none_when_missing() {
+    let env = Env::default();
+    let (contract_id, _, _) = setup(&env);
+    let client = SoroScanCoreClient::new(&env, &contract_id);
+    let correlation_id = BytesN::from_array(&env, &[0x33; 32]);
+
+    assert_eq!(client.structured_by_correlation(&correlation_id), None);
 }
 
 #[test]
@@ -395,7 +428,11 @@ fn record_structured_event_duplicate_correlation_publishes_one_event() {
         &1,
         &correlation_id,
     );
-    let after_first = event_count(&env);
+    assert_eq!(
+        event_count(&env),
+        1,
+        "the first call publishes exactly one event"
+    );
 
     let duplicate = client.try_record_structured_event(
         &indexer,
@@ -408,7 +445,7 @@ fn record_structured_event_duplicate_correlation_publishes_one_event() {
     assert_eq!(duplicate, Err(Ok(ContractError::DuplicateCorrelation)));
     assert_eq!(
         event_count(&env),
-        after_first,
+        0,
         "a duplicate correlation id must not emit a second event"
     );
 }
@@ -435,8 +472,12 @@ fn record_tagged_event_topics_and_payload() {
         &tags,
     );
 
-    assert_eq!(event_count(&env), 2, "add_indexer + record_tagged_event");
-    let event = event_at(&env, 1);
+    assert_eq!(
+        event_count(&env),
+        1,
+        "only the last invocation's events are visible"
+    );
+    let event = event_at(&env, 0);
     assert_eq!(event.0, contract_id);
     assert_topics(
         &env,
@@ -461,6 +502,20 @@ fn record_tagged_event_topics_and_payload() {
     assert_eq!(record.tags.get(1).unwrap(), symbol_short!("defi"));
     assert_eq!(record.ledger, 7);
     assert_eq!(record.timestamp, 88);
+
+    let stored = client
+        .latest_tagged_by_type(&symbol_short!("trade"))
+        .expect("tagged record stored by event type");
+    assert_eq!(stored, record);
+}
+
+#[test]
+fn latest_tagged_by_type_returns_none_when_missing() {
+    let env = Env::default();
+    let (contract_id, _, _) = setup(&env);
+    let client = SoroScanCoreClient::new(&env, &contract_id);
+
+    assert_eq!(client.latest_tagged_by_type(&symbol_short!("trade")), None);
 }
 
 #[test]
@@ -474,7 +529,6 @@ fn paused_indexer_cannot_record_tagged_or_structured_events() {
     let payload_hash = BytesN::from_array(&env, &[0u8; 32]);
     let mut tags = Vec::new(&env);
     tags.push_back(symbol_short!("hot"));
-    let before = event_count(&env);
 
     assert_eq!(
         client.try_record_tagged_event(
@@ -487,6 +541,11 @@ fn paused_indexer_cannot_record_tagged_or_structured_events() {
         Err(Ok(ContractError::IndexerPaused))
     );
     assert_eq!(
+        event_count(&env),
+        0,
+        "rejected tagged event must not publish events"
+    );
+    assert_eq!(
         client.try_record_structured_event(
             &indexer,
             &target,
@@ -497,7 +556,63 @@ fn paused_indexer_cannot_record_tagged_or_structured_events() {
         ),
         Err(Ok(ContractError::IndexerPaused))
     );
-    assert_eq!(event_count(&env), before);
+    assert_eq!(
+        event_count(&env),
+        0,
+        "rejected structured event must not publish events"
+    );
+}
+
+#[test]
+fn paused_contract_rejects_tagged_events() {
+    let env = Env::default();
+    let (contract_id, admin, indexer) = setup(&env);
+    let client = SoroScanCoreClient::new(&env, &contract_id);
+    client.pause(&admin);
+
+    let target = Address::generate(&env);
+    let payload_hash = BytesN::from_array(&env, &[0u8; 32]);
+    let mut tags = Vec::new(&env);
+    tags.push_back(symbol_short!("hot"));
+
+    assert_eq!(
+        client.try_record_tagged_event(
+            &indexer,
+            &target,
+            &symbol_short!("trade"),
+            &payload_hash,
+            &tags,
+        ),
+        Err(Ok(ContractError::ContractPaused))
+    );
+    assert_eq!(
+        event_count(&env),
+        0,
+        "a rejected call must not publish events"
+    );
+}
+
+#[test]
+fn unpaused_contract_allows_tagged_events() {
+    let env = Env::default();
+    let (contract_id, admin, indexer) = setup(&env);
+    let client = SoroScanCoreClient::new(&env, &contract_id);
+    client.pause(&admin);
+    client.unpause(&admin);
+
+    let target = Address::generate(&env);
+    let payload_hash = BytesN::from_array(&env, &[0u8; 32]);
+    let mut tags = Vec::new(&env);
+    tags.push_back(symbol_short!("hot"));
+
+    let result = client.try_record_tagged_event(
+        &indexer,
+        &target,
+        &symbol_short!("trade"),
+        &payload_hash,
+        &tags,
+    );
+    assert_eq!(result, Ok(Ok(1)));
 }
 
 #[test]
@@ -512,7 +627,6 @@ fn record_tagged_event_rejects_too_many_tags() {
     for _ in 0..=MAX_TAGS {
         tags.push_back(symbol_short!("tag"));
     }
-    let before = event_count(&env);
 
     let result = client.try_record_tagged_event(
         &indexer,
@@ -522,7 +636,11 @@ fn record_tagged_event_rejects_too_many_tags() {
         &tags,
     );
     assert_eq!(result, Err(Ok(ContractError::TooManyTags)));
-    assert_eq!(event_count(&env), before);
+    assert_eq!(
+        event_count(&env),
+        0,
+        "a rejected call must not publish events"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -554,10 +672,10 @@ fn record_events_batch_emits_one_event_per_entry_plus_summary() {
     let count = client.record_events_batch(&indexer, &entries);
     assert_eq!(count, 2);
 
-    // add_indexer + one event per entry + the batch summary.
-    assert_eq!(event_count(&env), 4);
+    // One event per entry plus the batch summary (events().all() shows the last call only).
+    assert_eq!(event_count(&env), 3);
 
-    let first_event = event_at(&env, 1);
+    let first_event = event_at(&env, 0);
     assert_topics(
         &env,
         &first_event,
@@ -570,7 +688,7 @@ fn record_events_batch_emits_one_event_per_entry_plus_summary() {
     assert_eq!(first.ledger, 21);
     assert_eq!(first.timestamp, 22);
 
-    let second_event = event_at(&env, 2);
+    let second_event = event_at(&env, 1);
     assert_topics(
         &env,
         &second_event,
@@ -581,7 +699,7 @@ fn record_events_batch_emits_one_event_per_entry_plus_summary() {
     let second = EventRecord::try_from_val(&env, &second_event.2).expect("payload is a record");
     assert_eq!(second.contract_id, target_b);
 
-    let summary = event_at(&env, 3);
+    let summary = event_at(&env, 2);
     assert_topics(
         &env,
         &summary,
@@ -602,19 +720,67 @@ fn record_events_batch_rejection_publishes_nothing() {
     let env = Env::default();
     let (contract_id, _, indexer) = setup(&env);
     let client = SoroScanCoreClient::new(&env, &contract_id);
-    let before = event_count(&env);
 
     let empty: Vec<EventEntry> = Vec::new(&env);
     assert_eq!(
         client.try_record_events_batch(&indexer, &empty),
         Err(Ok(ContractError::InvalidBatchSize))
     );
-    assert_eq!(event_count(&env), before);
+    assert_eq!(
+        event_count(&env),
+        0,
+        "a rejected call must not publish events"
+    );
 }
 
 // ---------------------------------------------------------------------------
 // Cross-event expectations for the off-chain indexer
 // ---------------------------------------------------------------------------
+
+/// Running tally of the SoroScan events seen across several invocations.
+#[derive(Default)]
+struct SeenEvents {
+    soroscan_events: u32,
+    saw_sc38: bool,
+    saw_sc24: bool,
+    saw_batch: bool,
+    saw_record: bool,
+}
+
+impl SeenEvents {
+    /// Fold the events of the most recent invocation into the tally.
+    fn absorb(&mut self, env: &Env, contract_id: &Address) {
+        for event in env.events().all().iter() {
+            let first = Symbol::try_from_val(env, &event.1.get(0).expect("topic 0 should exist"))
+                .expect("topic 0 should be a Symbol");
+            if first != symbol_short!("soroscan") {
+                continue;
+            }
+            self.soroscan_events += 1;
+            assert_eq!(
+                &event.0, contract_id,
+                "soroscan events are attributed to the contract"
+            );
+            assert!(
+                event.1.len() >= 2,
+                "soroscan events carry a namespace and a family topic"
+            );
+
+            let family = topic_symbol(env, &event, 1);
+            if family == symbol_short!("sc38") {
+                self.saw_sc38 = true;
+            } else if family == symbol_short!("sc24") {
+                self.saw_sc24 = true;
+            } else if family == symbol_short!("batch") {
+                self.saw_batch = true;
+            } else if family == symbol_short!("swap") {
+                self.saw_record = true;
+            } else {
+                panic!("unexpected soroscan event family: {family:?}");
+            }
+        }
+    }
+}
 
 #[test]
 fn soroscan_events_share_the_namespace_topic_and_name_their_family() {
@@ -622,10 +788,12 @@ fn soroscan_events_share_the_namespace_topic_and_name_their_family() {
     let (contract_id, admin, indexer) = setup(&env);
     let client = SoroScanCoreClient::new(&env, &contract_id);
 
+    let mut seen = SeenEvents::default();
     let target = Address::generate(&env);
     let payload_hash = BytesN::from_array(&env, &[5u8; 32]);
 
     client.record_event(&indexer, &target, &symbol_short!("swap"), &payload_hash);
+    seen.absorb(&env, &contract_id);
     client.record_structured_event(
         &indexer,
         &target,
@@ -634,6 +802,7 @@ fn soroscan_events_share_the_namespace_topic_and_name_their_family() {
         &1,
         &BytesN::from_array(&env, &[6u8; 32]),
     );
+    seen.absorb(&env, &contract_id);
     let mut tags = Vec::new(&env);
     tags.push_back(symbol_short!("hot"));
     client.record_tagged_event(
@@ -643,6 +812,7 @@ fn soroscan_events_share_the_namespace_topic_and_name_their_family() {
         &payload_hash,
         &tags,
     );
+    seen.absorb(&env, &contract_id);
     let mut entries = Vec::new(&env);
     entries.push_back(EventEntry {
         contract_id: target.clone(),
@@ -650,49 +820,59 @@ fn soroscan_events_share_the_namespace_topic_and_name_their_family() {
         payload_hash: payload_hash.clone(),
     });
     client.record_events_batch(&indexer, &entries);
+    seen.absorb(&env, &contract_id);
     client.pause_indexer(&admin, &indexer);
-
-    let events = env.events().all();
-    let mut soroscan_events = 0u32;
-    let mut saw_sc38 = false;
-    let mut saw_sc24 = false;
-    let mut saw_batch = false;
-    let mut saw_record = false;
-
-    for event in events.iter() {
-        let first = Symbol::try_from_val(&env, &event.1.get(0).expect("topic 0 should exist"))
-            .expect("topic 0 should be a Symbol");
-        if first != symbol_short!("soroscan") {
-            continue;
-        }
-        soroscan_events += 1;
-        assert_eq!(
-            event.0, contract_id,
-            "soroscan events are attributed to the contract"
-        );
-        assert!(
-            event.1.len() >= 2,
-            "soroscan events carry a namespace and a family topic"
-        );
-
-        let family = topic_symbol(&env, &event, 1);
-        if family == symbol_short!("sc38") {
-            saw_sc38 = true;
-        } else if family == symbol_short!("sc24") {
-            saw_sc24 = true;
-        } else if family == symbol_short!("batch") {
-            saw_batch = true;
-        } else if family == symbol_short!("swap") {
-            saw_record = true;
-        } else {
-            panic!("unexpected soroscan event family: {family:?}");
-        }
-    }
+    seen.absorb(&env, &contract_id);
 
     // record_event + structured + tagged + batch entry + batch summary.
-    assert_eq!(soroscan_events, 5);
-    assert!(saw_record, "record_event emits a (soroscan, type) event");
-    assert!(saw_sc38, "structured events are namespaced under sc38");
-    assert!(saw_sc24, "tagged events are namespaced under sc24");
-    assert!(saw_batch, "batches emit a (soroscan, batch) summary");
+    assert_eq!(seen.soroscan_events, 5);
+    assert!(
+        seen.saw_record,
+        "record_event emits a (soroscan, type) event"
+    );
+    assert!(seen.saw_sc38, "structured events are namespaced under sc38");
+    assert!(seen.saw_sc24, "tagged events are namespaced under sc24");
+    assert!(seen.saw_batch, "batches emit a (soroscan, batch) summary");
+}
+
+#[test]
+fn paused_contract_cannot_record_structured_events() {
+    let env = Env::default();
+    let (contract_id, admin, indexer) = setup(&env);
+    let client = SoroScanCoreClient::new(&env, &contract_id);
+
+    let target = Address::generate(&env);
+    let payload_hash = BytesN::from_array(&env, &[0x22; 32]);
+    let correlation_id = BytesN::from_array(&env, &[0x33; 32]);
+
+    client.pause(&admin);
+
+    assert_eq!(
+        client.try_record_structured_event(
+            &indexer,
+            &target,
+            &symbol_short!("escrow"),
+            &payload_hash,
+            &1,
+            &correlation_id,
+        ),
+        Err(Ok(ContractError::ContractPaused)),
+        "a paused contract must reject structured events"
+    );
+
+    client.unpause(&admin);
+
+    client.record_structured_event(
+        &indexer,
+        &target,
+        &symbol_short!("escrow"),
+        &payload_hash,
+        &1,
+        &correlation_id,
+    );
+
+    assert!(
+        !client.is_paused(),
+        "the contract is recording again after unpause"
+    );
 }

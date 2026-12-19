@@ -14,6 +14,7 @@ import json
 from datetime import datetime, timedelta
 import requests as http_requests
 
+from .url_safety import check_outbound_url
 from .models import (
     AlertExecution,
     AlertRule,
@@ -811,11 +812,13 @@ class WebhookSubscriptionAdmin(AdminAuditMixin, admin.ModelAdmin):
             "X-SoroScan-Timestamp": timezone.now().isoformat(),
         }
         try:
+            check_outbound_url(webhook.target_url)
             response = http_requests.post(
                 webhook.target_url,
                 data=payload_bytes,
                 headers=headers,
                 timeout=10,
+                allow_redirects=False,
             )
             response.raise_for_status()
             self.message_user(

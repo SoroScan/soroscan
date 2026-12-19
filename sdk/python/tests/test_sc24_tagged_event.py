@@ -87,9 +87,9 @@ def test_tagged_event_response_model() -> None:
 def test_record_tagged_event_posts_to_correct_url(
     base_url: str, httpx_mock: HTTPXMock
 ) -> None:
-    """record_tagged_event posts to /api/record/tagged/ and returns TaggedEventResponse."""
+    """record_tagged_event posts to /api/ingest/record/tagged/ and returns TaggedEventResponse."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json=TAGGED_RESPONSE,
         status_code=202,
     )
@@ -113,7 +113,7 @@ def test_record_tagged_event_serializes_payload(
 ) -> None:
     """The request body contains all fields including tags."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json=TAGGED_RESPONSE,
         status_code=202,
     )
@@ -141,7 +141,7 @@ def test_record_tagged_event_empty_tags(
 ) -> None:
     """Empty tag list is accepted and serialized correctly."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json={**TAGGED_RESPONSE, "tags": []},
         status_code=202,
     )
@@ -164,7 +164,7 @@ def test_record_tagged_event_default_none_tags(
 ) -> None:
     """Passing tags=None uses an empty list internally."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json={**TAGGED_RESPONSE, "tags": []},
         status_code=202,
     )
@@ -187,7 +187,7 @@ def test_record_tagged_event_error_propagation(
     from soroscan.exceptions import SoroScanValidationError
 
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json={"error": "Too many tags"},
         status_code=400,
     )
@@ -207,7 +207,7 @@ def test_record_tagged_event_auth_header(
 ) -> None:
     """The Authorization header is included when an API key is set."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json=TAGGED_RESPONSE,
         status_code=202,
     )
@@ -233,7 +233,7 @@ async def test_async_record_tagged_event(
 ) -> None:
     """Async record_tagged_event posts correctly and returns TaggedEventResponse."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json=TAGGED_RESPONSE,
         status_code=202,
     )
@@ -258,7 +258,7 @@ async def test_async_record_tagged_event_serializes_payload(
 ) -> None:
     """Async client serializes tags correctly in the request body."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json=TAGGED_RESPONSE,
         status_code=202,
     )
@@ -282,7 +282,7 @@ async def test_async_record_tagged_event_empty_tags(
 ) -> None:
     """Async client accepts empty tags."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json={**TAGGED_RESPONSE, "tags": []},
         status_code=202,
     )
@@ -305,7 +305,7 @@ async def test_async_record_tagged_event_error_propagation(
     from soroscan.exceptions import SoroScanValidationError
 
     httpx_mock.add_response(
-        url=f"{base_url}/api/record/tagged/",
+        url=f"{base_url}/api/ingest/record/tagged/",
         json={"error": "Invalid payload"},
         status_code=400,
     )

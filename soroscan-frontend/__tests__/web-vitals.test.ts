@@ -9,6 +9,7 @@ const baseMetric: Metric = {
   delta: 1234,
   entries: [],
   navigationType: "navigate",
+  navigationId: 1,
 }
 
 describe("reportWebVitals", () => {

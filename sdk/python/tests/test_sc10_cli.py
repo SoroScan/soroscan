@@ -63,7 +63,7 @@ class TestRecordEventCLI:
         capsys,
     ) -> None:
         httpx_mock.add_response(
-            url=f"{base_url}/api/record-event/",
+            url=f"{base_url}/api/ingest/record/",
             method="POST",
             json=RECORD_RESPONSE,
             status_code=201,
@@ -89,7 +89,7 @@ class TestRecordEventCLI:
         capsys,
     ) -> None:
         httpx_mock.add_response(
-            url=f"{base_url}/api/record-event/",
+            url=f"{base_url}/api/ingest/record/",
             method="POST",
             json=RECORD_RESPONSE,
             status_code=201,
@@ -117,7 +117,7 @@ class TestRecordEventCLI:
         capsys,
     ) -> None:
         httpx_mock.add_response(
-            url=f"{base_url}/api/record-event/",
+            url=f"{base_url}/api/ingest/record/",
             method="POST",
             json={"detail": "Indexer not authorized"},
             status_code=403,

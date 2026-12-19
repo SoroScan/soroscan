@@ -25,7 +25,7 @@ const ALL_EVENT_TYPES: EventType[] = [
 interface CreateWebhookModalProps {
   isOpen: boolean
   onClose: () => void
-  onCreate: (webhook: Omit<Webhook, "id" | "createdAt" | "totalDeliveries" | "secret" | "successRate">) => void
+  onCreate: (webhook: Omit<Webhook, "id" | "createdAt" | "totalDeliveries" | "secret" | "successRate">) => unknown | Promise<unknown>
 }
 
 export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookModalProps) {
@@ -93,7 +93,7 @@ export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookM
     return null
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setUrlTouched(true)
     const urlOk = urlInputRef.current?.validate() ?? urlValid
@@ -116,8 +116,8 @@ export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookM
     if (hasHeaderErrors) return // Stop submission if invalid headers exist
 
     setSubmitting(true)
-    setTimeout(() => {
-      onCreate({
+    try {
+      await onCreate({
         url,
         eventTypes: selectedTypes.length === 0 ? ["ALL"] : selectedTypes,
         contractFilter: contractFilter.trim() || undefined,
@@ -132,9 +132,12 @@ export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookM
       setContractFilter(""); setStatus("ACTIVE"); setTimeoutInput("30"); setTimeoutTouched(false)
       setFilterExpression(undefined); setFilterExpressionStr("")
       setCustomHeaders([])
-      setSubmitting(false)
       onClose()
-    }, 600)
+    } catch {
+      // The page layer surfaces API errors via toasts; keep the modal open so the user can retry.
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const handleClose = () => {
@@ -180,6 +183,7 @@ export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookM
               onChange={(e) => setTimeoutInput(e.target.value)}
               onBlur={() => setTimeoutTouched(true)}
               aria-invalid={!!timeoutError}
+              aria-describedby={timeoutError ? "timeout-input-error" : undefined}
             />
             <p className="text-[9px] text-terminal-gray/60 ml-1 mt-2">
               Maximum time to wait for webhook response. If your endpoint is slow, increase this. Shorter timeouts are faster but may miss responses.
@@ -200,7 +204,13 @@ export function CreateWebhookModal({ isOpen, onClose, onCreate }: CreateWebhookM
               ))}
             </div>
             {timeoutError && (
-              <p className="text-terminal-danger text-[10px] mt-1 ml-1">{timeoutError}</p>
+              <p
+                id="timeout-input-error"
+                role="alert"
+                className="text-terminal-danger text-[10px] mt-1 ml-1"
+              >
+                {timeoutError}
+              </p>
             )}
           </div>
 

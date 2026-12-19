@@ -74,6 +74,11 @@ if len(SECRET_KEY) < 50 or SECRET_KEY in _KNOWN_WEAK_KEYS:
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env("DEBUG")
 
+# Outbound requests to user-supplied URLs (webhooks, alerts) must not reach
+# internal services. Private targets are only allowed in development.
+OUTBOUND_URL_ALLOW_PRIVATE = env.bool("OUTBOUND_URL_ALLOW_PRIVATE", default=bool(DEBUG))
+OUTBOUND_URL_RESOLVE_DNS = env.bool("OUTBOUND_URL_RESOLVE_DNS", default=True)
+
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:3000")
 SOFTWARE_VERSION = env("SOFTWARE_VERSION", default=_load_software_version())
@@ -108,6 +113,7 @@ MIDDLEWARE = [
     "soroscan.middleware.GracefulShutdownMiddleware",
     "soroscan.monitoring.ErrorRateMetricsMiddleware",
     "soroscan.middleware.RequestLatencyMiddleware",
+    "soroscan.middleware.ResponseTimeMiddleware",
     "soroscan.middleware.RequestBodySizeMiddleware",
     "soroscan.middleware.MaintenanceModeMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -222,10 +228,19 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": env("REDIS_URL", default="redis://localhost:6379/1"),
+        "OPTIONS": {
+            "socket_timeout": 3.0,
+            "socket_connect_timeout": 3.0,
+        },
     }
 }
 # TTL for REST/GraphQL search, stats, and timeline responses (seconds)
 QUERY_CACHE_TTL_SECONDS = env.int("QUERY_CACHE_TTL_SECONDS", default=60)
+# TTL for the REST GET /contracts list endpoint (issue #1288 — 30 seconds)
+CONTRACTS_LIST_CACHE_TTL_SECONDS = env.int("CONTRACTS_LIST_CACHE_TTL_SECONDS", default=30)
+# GraphQL query result caching (issue #1288 — 60 seconds TTL)
+GRAPHQL_CACHE_ENABLED = env.bool("GRAPHQL_CACHE_ENABLED", default=True)
+GRAPHQL_CACHE_TTL_SECONDS = env.int("GRAPHQL_CACHE_TTL_SECONDS", default=60)
 
 # Rate limiting configuration (via environment variables)
 RATE_LIMIT_ANON = env("RATE_LIMIT_ANON", default="60/minute")
@@ -237,11 +252,16 @@ ENDPOINT_RATE_LIMIT_STATS = env("ENDPOINT_RATE_LIMIT_STATS", default="100/minute
 ENDPOINT_RATE_LIMIT_DB_EXPLAIN = env("ENDPOINT_RATE_LIMIT_DB_EXPLAIN", default="10/minute")
 RATE_LIMIT_UNAUTHENTICATED_IP = env("RATE_LIMIT_UNAUTHENTICATED_IP", default="30/minute")
 
+AUTHENTICATION_BACKENDS = [
+    "soroscan.authentication.EmailOrUsernameModelBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+
 # REST Framework
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "soroscan.exceptions.custom_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "soroscan.authentication.BearerJWTAuthentication",
         "soroscan.authentication.APIKeyAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -335,9 +355,12 @@ CHANNEL_LAYERS = {
     },
 }
 
+# Redis URL
+REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+
 # Celery
-CELERY_BROKER_URL = env("REDIS_URL", default="redis://localhost:6379/0")
-CELERY_RESULT_BACKEND = env("REDIS_URL", default="redis://localhost:6379/0")
+CELERY_BROKER_URL = REDIS_URL
+CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
@@ -410,8 +433,45 @@ CELERY_BEAT_SCHEDULE = {
     },
     "create-upcoming-event-partitions": {
         "task": "soroscan.ingest.tasks.create_upcoming_event_partitions",
+        "schedule": 604800,  # weekly
+    },
     "detach-expired-event-partitions": {
         "task": "soroscan.ingest.tasks.detach_expired_event_partitions",
+        "schedule": 86400,
+    },
+    # Issue #1289 — emit pg_stat_activity metrics to Prometheus every 60 s
+    "emit-db-pool-metrics": {
+        "task": "soroscan.ingest.tasks.emit_db_pool_metrics_task",
+        "schedule": 60,
+    },
+    # Evaluates contract health across active contracts hourly and raises alerts on degradation
+    "check-contract-health": {
+        "task": "soroscan.ingest.tasks.check_contract_health",
+        "schedule": 3600,
+    },
+    # Scans for contract bytecode upgrades and deployments hourly
+    "detect-contract-upgrades": {
+        "task": "soroscan.ingest.tasks.detect_contract_upgrades",
+        "schedule": 3600,
+    },
+    # Enforces data retention policies daily by pruning expired contract events
+    "enforce-retention-policies": {
+        "task": "soroscan.ingest.tasks.enforce_retention_policies",
+        "schedule": 86400,
+    },
+    # Processes pending GDPR data deletion requests daily to scrub PII fields
+    "process-deletion-requests": {
+        "task": "soroscan.ingest.tasks.process_deletion_requests",
+        "schedule": 86400,
+    },
+    # Analyzes recent contract invocations hourly to identify cross-contract dependencies
+    "analyze-contract-dependencies": {
+        "task": "ingest.tasks.analyze_contract_dependencies",
+        "schedule": 3600,
+    },
+    # Logs 24-hour platform usage and activity statistics daily
+    "log-daily-platform-stats": {
+        "task": "ingest.tasks.log_daily_platform_stats",
         "schedule": 86400,
     },
 }
@@ -528,6 +588,10 @@ LOGGING = {
 
 LOGGING_SLOW_QUERIES_THRESHOLD_MS = env.int("SLOW_QUERY_THRESHOLD_MS", default=100)
 DATABASE_SLOW_QUERY_THRESHOLD = env.float("DATABASE_SLOW_QUERY_THRESHOLD", default=1.0)
+# Requests slower than this log a JSON db_time_ms / cpu_time_ms breakdown.
+REQUEST_LATENCY_LOG_THRESHOLD_MS = env.int(
+    "REQUEST_LATENCY_LOG_THRESHOLD_MS", default=100
+)
 
 _LOG_DIR = BASE_DIR / "logs"
 _LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -541,6 +605,7 @@ LOGGING["handlers"]["slow_queries"] = {
     "when": "midnight",
     "backupCount": 7,
     "formatter": "default",
+    "filters": ["log_context"],
 }
 LOGGING["loggers"]["soroscan.slow_queries"] = {
     "handlers": ["slow_queries", "console"],
@@ -553,6 +618,11 @@ LOGGING["loggers"]["soroscan.migrate"] = {
     "propagate": False,
 }
 LOGGING["loggers"]["django.performance.database"] = {
+    "handlers": ["console"],
+    "level": "WARNING",
+    "propagate": False,
+}
+LOGGING["loggers"]["django.performance.request"] = {
     "handlers": ["console"],
     "level": "WARNING",
     "propagate": False,
@@ -575,6 +645,7 @@ LOGGING["handlers"]["security_audit"] = {
     "when": "midnight",
     "backupCount": 30,
     "formatter": "default",
+    "filters": ["log_context"],
 }
 LOGGING["loggers"]["soroscan.security_audit"] = {
     "handlers": ["security_audit", "console"],

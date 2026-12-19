@@ -76,9 +76,9 @@ def test_response_model_valid() -> None:
 
 
 def test_get_events_by_contracts(base_url: str, httpx_mock: HTTPXMock) -> None:
-    """get_events_by_contracts posts to /api/events/by-contracts/ and returns response."""
+    """get_events_by_contracts posts to /api/ingest/events/by-contracts/ and returns response."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/by-contracts/",
+        url=f"{base_url}/api/ingest/events/by-contracts/",
         json=MULTI_RESPONSE,
         status_code=200,
     )
@@ -95,7 +95,7 @@ def test_get_events_by_contracts(base_url: str, httpx_mock: HTTPXMock) -> None:
 def test_get_events_by_contracts_with_filters(base_url: str, httpx_mock: HTTPXMock) -> None:
     """Filters are serialized and sent in the request body."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/by-contracts/",
+        url=f"{base_url}/api/ingest/events/by-contracts/",
         json={**MULTI_RESPONSE, "count": 0, "results": []},
         status_code=200,
     )
@@ -115,7 +115,7 @@ def test_get_events_by_contracts_with_filters(base_url: str, httpx_mock: HTTPXMo
 def test_get_events_by_contracts_single(base_url: str, httpx_mock: HTTPXMock) -> None:
     """Single contract ID is valid."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/by-contracts/",
+        url=f"{base_url}/api/ingest/events/by-contracts/",
         json={**MULTI_RESPONSE, "contract_ids": [CONTRACT_IDS[0]]},
         status_code=200,
     )
@@ -133,7 +133,7 @@ def test_get_events_by_contracts_error_propagation(
     from soroscan.exceptions import SoroScanValidationError
 
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/by-contracts/",
+        url=f"{base_url}/api/ingest/events/by-contracts/",
         json={"error": "Too many contract IDs"},
         status_code=400,
     )
@@ -150,7 +150,7 @@ def test_get_events_by_contracts_error_propagation(
 async def test_async_get_events_by_contracts(base_url: str, httpx_mock: HTTPXMock) -> None:
     """Async get_events_by_contracts posts correctly and returns response."""
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/by-contracts/",
+        url=f"{base_url}/api/ingest/events/by-contracts/",
         json=MULTI_RESPONSE,
         status_code=200,
     )
@@ -171,7 +171,7 @@ async def test_async_get_events_by_contracts_error(
     from soroscan.exceptions import SoroScanValidationError
 
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/by-contracts/",
+        url=f"{base_url}/api/ingest/events/by-contracts/",
         json={"error": "Too many contract IDs"},
         status_code=400,
     )

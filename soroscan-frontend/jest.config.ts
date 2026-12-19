@@ -6,7 +6,6 @@ const createJestConfig = nextJest({
 });
 
 const config: Config = {
-  coverageProvider: 'v8',
   testEnvironment: 'jsdom',
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   // Tell Jest how to resolve the @/ path aliases
@@ -33,15 +32,24 @@ const config: Config = {
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'text-summary', 'lcov', 'json', 'html'],
 
-  // Preserved the 70% threshold mandated by the issue
-  coverageThreshold: {
-    global: {
-      lines: 40,
-      branches: 30,
-      functions: 35,
-      statements: 40,
-    },
-  },
 };
 
-export default createJestConfig(config);
+const resolveJestConfig = createJestConfig(config);
+
+async function jestConfig() {
+  return {
+    ...(await resolveJestConfig()),
+    coverageProvider: 'v8',
+    // Keep Jest at its current 40/30/35/40 baseline; Codecov tracks 70% as a longer-term target.
+    coverageThreshold: {
+      global: {
+        lines: 40,
+        branches: 30,
+        functions: 35,
+        statements: 40,
+      },
+    },
+  };
+}
+
+export default jestConfig;

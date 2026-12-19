@@ -1,4 +1,3 @@
-import React from "react";
 import { render, screen } from "@testing-library/react";
 import { EventStreamProvider } from "@/context/EventStreamContext";
 import { EventCountBadge } from "@/components/ui/EventCountBadge";
@@ -72,7 +71,7 @@ describe("EventCountBadge", () => {
 
   it("updates automatically when a new event arrives in the stream", () => {
     // Start with empty events list
-    let mockResult = {
+    let mockResult: { events: Record<string, unknown>[]; [key: string]: unknown } = {
       events: [],
       loading: false,
       error: undefined,

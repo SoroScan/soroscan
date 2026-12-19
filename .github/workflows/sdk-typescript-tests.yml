@@ -1,0 +1,45 @@
+name: TypeScript SDK Tests
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'sdk/typescript/**'
+      - '.github/workflows/sdk-typescript-tests.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'sdk/typescript/**'
+      - '.github/workflows/sdk-typescript-tests.yml'
+
+# Superseded PR runs are cancelled; branch pushes on main/dev are allowed to finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Lint & test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: sdk/typescript/package-lock.json
+
+      - name: Install dependencies
+        working-directory: sdk/typescript
+        run: npm ci
+
+      - name: Type check
+        working-directory: sdk/typescript
+        run: npm run lint
+
+      - name: Run unit tests
+        working-directory: sdk/typescript
+        run: npx vitest run --exclude test/integration.test.ts --exclude "test/pact/**"

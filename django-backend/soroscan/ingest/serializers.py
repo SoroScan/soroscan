@@ -9,7 +9,10 @@ from django.utils.text import slugify
 
 from .cache_utils import get_event_count
 from .models import (
+    AlertExecution,
+    AlertRule,
     APIKey,
+    ContractDeployment,
     ContractEvent,
     ContractInvocation,
     ContractMetadata,
@@ -26,9 +29,43 @@ from .models import (
     TrackedContract,
     WebhookSubscription,
 )
+from .services.event_dedup import ALLOWED_DEDUP_FIELDS
+from .url_safety import UnsafeOutboundURL, check_outbound_url
 
 _CONTRACT_ID_RE = re.compile(r"^C[A-Z2-7]{55}$")
+_STELLAR_ADDRESS_RE = re.compile(r"^[GC][A-Z2-7]{55}$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _VALID_NETWORKS = {choice[0] for choice in TrackedContract.Network.choices}
+
+try:  # pragma: no cover - import path depends on installed extras
+    from stellar_sdk import StrKey as _StellarStrKey
+except Exception:  # pragma: no cover
+    _StellarStrKey = None
+
+
+def _is_valid_contract_address(value):
+    if _StellarStrKey is not None:
+        try:
+            return bool(_StellarStrKey.is_valid_contract(value))
+        except Exception:
+            return False
+    return bool(_CONTRACT_ID_RE.fullmatch(value))
+
+
+def _is_valid_stellar_address(value):
+    if _StellarStrKey is not None:
+        for validator in (
+            _StellarStrKey.is_valid_ed25519_public_key,
+            _StellarStrKey.is_valid_contract,
+        ):
+            try:
+                if validator(value):
+                    return True
+            except Exception:
+                continue
+        return False
+    return bool(_STELLAR_ADDRESS_RE.fullmatch(value))
+
 
 _FILTER_CONDITION_LOGICAL_OPS = {"and", "or"}
 _FILTER_CONDITION_COMPARISON_OPS = {
@@ -251,6 +288,8 @@ class TrackedContractSerializer(serializers.ModelSerializer):
             "alias",
             "description",
             "network",
+            "contract_type",
+            "creator",
             "abi_schema",
             "json_schema",
             "is_active",
@@ -328,6 +367,34 @@ class TrackedContractSerializer(serializers.ModelSerializer):
             if not TeamMembership.objects.filter(team=value, user=user).exists():
                 raise serializers.ValidationError("You are not a member of this team.")
         return value
+
+
+class ContractDeploymentSerializer(serializers.ModelSerializer):
+    detected_at = serializers.DateTimeField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = ContractDeployment
+        fields = [
+            "id",
+            "bytecode_hash",
+            "ledger_deployed",
+            "deployer_address",
+            "is_upgrade",
+            "tx_hash",
+            "notes",
+            "detected_at",
+        ]
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        if representation["detected_at"] is None:
+            discovery_date = getattr(instance.contract, "created_at", None)
+            detected_at_field = self.fields["detected_at"]
+            representation["detected_at"] = detected_at_field.to_representation(
+                discovery_date
+            )
+        return representation
+
 
 class ContractEventSerializer(serializers.ModelSerializer):
     """
@@ -418,6 +485,106 @@ class ContractInvocationSerializer(serializers.ModelSerializer):
         return get_event_count(obj.contract_id)
 
 
+_ALERT_ACTION_TYPES = {choice[0] for choice in AlertRule._meta.get_field("action_type").choices}
+
+
+class AlertRuleSerializer(serializers.ModelSerializer):
+    """Alert rule on a contract the requesting user owns."""
+
+    contract_id = serializers.CharField(source="contract.contract_id", read_only=True)
+
+    class Meta:
+        model = AlertRule
+        fields = [
+            "id",
+            "contract",
+            "contract_id",
+            "name",
+            "condition",
+            "channels",
+            "action_type",
+            "action_target",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "contract_id", "created_at"]
+
+    def validate_contract(self, contract):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user is not None and not user.is_staff and contract.owner_id != user.id:
+            raise serializers.ValidationError("You can only create alert rules on contracts you own.")
+        return contract
+
+    def validate_condition(self, value):
+        if not isinstance(value, dict) or not value:
+            raise serializers.ValidationError("condition must be a non-empty object.")
+        _validate_filter_condition_node(value, "condition")
+        return value
+
+    @staticmethod
+    def _check_target(action_type, target):
+        """Slack and webhook targets are URLs the server will call."""
+        if action_type in ("slack", "webhook") and str(target or "").strip():
+            try:
+                check_outbound_url(str(target))
+            except UnsafeOutboundURL as exc:
+                raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_action_target(self, value):
+        self._check_target(
+            self.initial_data.get("action_type", getattr(self.instance, "action_type", "")), value
+        )
+        return value
+
+    def validate_channels(self, value):
+        if value in (None, ""):
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError("channels must be a list.")
+        for idx, channel in enumerate(value):
+            if not isinstance(channel, dict):
+                raise serializers.ValidationError(f"channels[{idx}] must be an object.")
+            if channel.get("type") not in _ALERT_ACTION_TYPES:
+                raise serializers.ValidationError(
+                    f"channels[{idx}].type must be one of: {', '.join(sorted(_ALERT_ACTION_TYPES))}."
+                )
+            if not str(channel.get("target") or "").strip():
+                raise serializers.ValidationError(f"channels[{idx}].target is required.")
+            self._check_target(channel.get("type"), channel.get("target"))
+        return value
+
+    def validate(self, attrs):
+        channels = attrs.get("channels", getattr(self.instance, "channels", []))
+        target = attrs.get("action_target", getattr(self.instance, "action_target", ""))
+        if not channels and not str(target or "").strip():
+            raise serializers.ValidationError(
+                {"action_target": "Provide an action_target or at least one channel."}
+            )
+        contract = attrs.get("contract")
+        if (
+            contract is not None
+            and self.instance is None
+            and AlertRule.objects.filter(contract=contract).count() >= AlertRule.MAX_RULES_PER_CONTRACT
+        ):
+            raise serializers.ValidationError(
+                {"contract": f"A contract can have at most {AlertRule.MAX_RULES_PER_CONTRACT} alert rules."}
+            )
+        return attrs
+
+
+class AlertExecutionSerializer(serializers.ModelSerializer):
+    """Read-only record of one alert delivery attempt."""
+
+    event_type = serializers.CharField(source="event.event_type", read_only=True)
+    ledger = serializers.IntegerField(source="event.ledger", read_only=True)
+
+    class Meta:
+        model = AlertExecution
+        fields = ["id", "rule", "event", "event_type", "ledger", "channel", "status", "response", "created_at"]
+        read_only_fields = fields
+
+
 class WebhookSubscriptionSerializer(serializers.ModelSerializer):
     """
     Serializer for WebhookSubscription model.
@@ -441,6 +608,9 @@ class WebhookSubscriptionSerializer(serializers.ModelSerializer):
             "delivery_sla_seconds",
             "escalation_policy",
             "filter_condition",
+            "timeout_seconds",
+            "retry_backoff_strategy",
+            "retry_backoff_seconds",
             "created_at",
             "last_triggered",
             "failure_count",
@@ -450,12 +620,48 @@ class WebhookSubscriptionSerializer(serializers.ModelSerializer):
             "secret": {"write_only": True},
         }
 
+    def validate_target_url(self, value):
+        try:
+            return check_outbound_url(value)
+        except UnsafeOutboundURL as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate_filter_condition(self, value):
         if value in (None, {}):
             return value
         if not isinstance(value, dict):
             raise serializers.ValidationError("filter_condition must be an object.")
         _validate_filter_condition_node(value)
+        return value
+
+    def validate_timeout_seconds(self, value):
+        if value is None:
+            return value
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise serializers.ValidationError("timeout_seconds must be an integer.")
+        if value < 1 or value > 60:
+            raise serializers.ValidationError("timeout_seconds must be between 1 and 60.")
+        return value
+
+    def validate_retry_backoff_strategy(self, value):
+        if value in (None, ""):
+            return value
+        allowed = {"exponential", "linear", "fixed"}
+        if value not in allowed:
+            raise serializers.ValidationError(
+                "retry_backoff_strategy must be one of: exponential, linear, fixed."
+            )
+        return value
+
+    def validate_retry_backoff_seconds(self, value):
+        if value is None:
+            return value
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise serializers.ValidationError("retry_backoff_seconds must be an integer.")
+        if value < 1 or value > 3600:
+            raise serializers.ValidationError(
+                "retry_backoff_seconds must be between 1 and 3600."
+            )
         return value
 
     def validate(self, attrs):
@@ -589,6 +795,16 @@ class RecordEventRequestSerializer(serializers.Serializer):
         help_text="SHA-256 hash of payload (hex)",
     )
 
+    def validate_contract_id(self, value):
+        if not _is_valid_contract_address(value):
+            raise serializers.ValidationError("Must be a valid Soroban contract address.")
+        return value
+
+    def validate_payload_hash(self, value):
+        if not _SHA256_HEX_RE.fullmatch(value):
+            raise serializers.ValidationError("Must be exactly 64 hexadecimal characters.")
+        return value.lower()
+
 
 class AddIndexerRequestSerializer(serializers.Serializer):
     """Serializer for SC-9: authorize an indexer on the SoroScan contract."""
@@ -597,6 +813,11 @@ class AddIndexerRequestSerializer(serializers.Serializer):
         max_length=56,
         help_text="Stellar address of the indexer to authorize",
     )
+
+    def validate_indexer_address(self, value):
+        if not _is_valid_stellar_address(value):
+            raise serializers.ValidationError("Must be a valid Stellar account or contract address.")
+        return value
 
 
 class StructuredEventRequestSerializer(RecordEventRequestSerializer):
@@ -608,6 +829,11 @@ class StructuredEventRequestSerializer(RecordEventRequestSerializer):
         min_length=64,
         help_text="64-character hexadecimal id used to deduplicate retries",
     )
+
+    def validate_correlation_id(self, value):
+        if not _SHA256_HEX_RE.fullmatch(value):
+            raise serializers.ValidationError("Must be exactly 64 hexadecimal characters.")
+        return value.lower()
 
 
 class APIKeySerializer(serializers.ModelSerializer):
@@ -628,7 +854,7 @@ class APIKeySerializer(serializers.ModelSerializer):
             "last_used_at",
             "created_at",
         ]
-        read_only_fields = ["id", "key", "quota_per_hour", "last_used_at", "created_at"]
+        read_only_fields = ["id", "key", "is_active", "quota_per_hour", "last_used_at", "created_at"]
         extra_kwargs = {
             "key": {"read_only": True},
         }
@@ -687,7 +913,7 @@ class ContractSourceSerializer(serializers.ModelSerializer):
             "uploaded_by",
             "uploaded_at",
         ]
-        read_only_fields = ["id", "uploaded_by", "uploaded_at"]
+        read_only_fields = ["id", "contract", "uploaded_by", "uploaded_at"]
 
 
 class ContractVerificationSerializer(serializers.ModelSerializer):
@@ -779,7 +1005,7 @@ class EventsByContractsRequestSerializer(serializers.Serializer):
         help_text="Maximum ledger sequence",
     )
     ordering = serializers.ChoiceField(
-        choices=["-created_at", "created_at", "-ledger", "ledger"],
+        choices=["-created_at", "created_at", "-timestamp", "timestamp", "-ledger", "ledger"],
         default="-created_at",
         help_text="Sort ordering field",
     )
@@ -837,9 +1063,14 @@ class EventDeduplicationConfigSerializer(serializers.Serializer):
         for item in value:
             name = str(item).strip()
             if not name:
-                continue
+                raise serializers.ValidationError("Deduplication field cannot be blank.")
             if len(name) > 128:
                 raise serializers.ValidationError(f"Field name too long: {name}")
+            if name not in ALLOWED_DEDUP_FIELDS:
+                raise serializers.ValidationError(
+                    f"Unknown deduplication field '{name}'. Allowed fields: "
+                    f"{', '.join(ALLOWED_DEDUP_FIELDS)}"
+                )
             cleaned.append(name)
         return cleaned
 

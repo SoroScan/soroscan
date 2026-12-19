@@ -5,6 +5,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    AlertRuleViewSet,
     APIKeyViewSet,
     AnalyticsViewSet,
     ContractEventViewSet,
@@ -48,6 +49,7 @@ router.register(r"contracts", TrackedContractViewSet, basename="contract")
 router.register(r"events", ContractEventViewSet, basename="event")
 router.register(r"invocations", ContractInvocationViewSet, basename="invocation")
 router.register(r"webhooks", WebhookSubscriptionViewSet, basename="webhook")
+router.register(r"alert-rules", AlertRuleViewSet, basename="alert-rule")
 router.register(r"api-keys", APIKeyViewSet, basename="apikey")
 router.register(r"teams", TeamViewSet, basename="team")
 router.register(r"analytics", AnalyticsViewSet, basename="analytics")
@@ -96,6 +98,8 @@ urlpatterns = [
         webhook_signing_public_key_view,
         name="webhook-signing-public-key",
     ),
+    # Must precede the router include, whose events/<pk>/ route would shadow it.
+    path("events/restore-archive/", restore_archived_events, name="restore-archive"),
     path("", include(router.urls)),
     path("record/", record_event_view, name="record-event"),
     path("indexers/add/", add_indexer_view, name="add-indexer"),
@@ -103,8 +107,6 @@ urlpatterns = [
     path("contract/admin/", get_admin_view, name="get-admin"),
     path("record/structured/", record_structured_event_view, name="record-structured-event"),
     path("health/", health_check, name="health-check"),
-    path("events/type-statistics/", event_type_statistics_view, name="event-type-statistics"),
-    path("events/restore-archive/", restore_archived_events, name="restore-archive"),
     path("audit-trail/", audit_trail_view, name="audit-trail"),
     path("admin/ingest-errors/", admin_ingest_errors_view, name="admin-ingest-errors"),
     path(

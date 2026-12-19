@@ -15,11 +15,11 @@ import { useToast } from "@/context/ToastContext";
 import { parseSearchQuery, matchesFilters } from "@/lib/search-parser";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { useContractEventSubscription } from "@/src/hooks/useContractEventSubscription";
+import { ConnectionStatusBadge } from "@/src/components/ConnectionStatusBadge";
 import {
   prependRecoveredEvents,
   useEventGapCatchUp,
 } from "@/src/hooks/useEventGapCatchUp";
-import { SubscriptionStatusBadge } from "@/components/ui/SubscriptionStatusBadge";
 import { DashboardWorkspace } from "@/components/layout/DashboardWorkspace";
 import { DashboardPanel } from "@/components/layout/DashboardPanel";
 
@@ -76,11 +76,17 @@ export function EventExplorerDashboard() {
   const [newEventsCount, setNewEventsCount] = useState(0);
   const previousEventsRef = useRef<EventRecord[]>([]);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   // ── Persist page size ──────────────────────────────────────────────────────
   useEffect(() => {
     localStorage.setItem(PAGE_SIZE_STORAGE_KEY, pageSize.toString());
   }, [pageSize]);
+
+  // Scroll the events table into view on page change for smooth UX
+  useEffect(() => {
+    tableRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [currentPage]);
 
   // ── Multi-select state ─────────────────────────────────────────────────────
   /**
@@ -336,10 +342,13 @@ export function EventExplorerDashboard() {
           const visibleEvents = nextExists ? result.slice(0, pageSize) : result;
           setEvents(visibleEvents);
           setHasNext(nextExists);
+        }).catch((err) => {
+          console.error("Background event refresh failed:", err);
+          showToast("Background refresh failed. Showing last loaded events.", "warning", "Refresh Failed");
         });
       }
     }
-  }, [realTimeEvents, isPaused]);
+  }, [realTimeEvents, isPaused, filters.contractId, filters.eventType, filters.since, filters.until, filters.searchQuery, currentPage, pageSize, showToast]);
 
   // Apply search filter client-side
   useEffect(() => {
@@ -462,6 +471,15 @@ export function EventExplorerDashboard() {
               </p>
             </div>
             <div className="flex items-center gap-3 self-start sm:self-auto">
+              <ConnectionStatusBadge
+                status={
+                  connectionState === "connected"
+                    ? "connected"
+                    : connectionState === "reconnecting"
+                      ? "reconnecting"
+                      : "offline"
+                }
+              />
               <NotificationBell />
             </div>
           </>
@@ -482,13 +500,13 @@ export function EventExplorerDashboard() {
           initialQuery={filters.searchQuery}
         />
 
+        <div ref={tableRef}>
         <DashboardPanel
           elevation="default"
           title="Contract Events"
           aria-label="Events table"
           actions={
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <SubscriptionStatusBadge connectionState={connectionState} />
               {newEventsCount > 0 && (
                 <button
                   type="button"
@@ -559,6 +577,7 @@ export function EventExplorerDashboard() {
             onPageSizeChange={handlePageSizeChange}
           />
         </DashboardPanel>
+        </div>
       </DashboardWorkspace>
 
       {selectedEvent && (

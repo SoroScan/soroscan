@@ -70,6 +70,11 @@ function operationName(query: string): string {
 async function fulfillJson(route: Route, data: unknown, status = 200) {
   await route.fulfill({
     status,
+    headers: {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+      "access-control-allow-headers": "*",
+    },
     contentType: "application/json",
     body: JSON.stringify({ data }),
   });
@@ -84,7 +89,14 @@ export async function installGraphqlMocks(page: Page) {
 
   const handler = async (route: Route) => {
     if (route.request().method() === "OPTIONS") {
-      await route.fulfill({ status: 204 });
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+          "access-control-allow-headers": "*",
+        },
+      });
       return;
     }
 
@@ -257,6 +269,56 @@ export async function installGraphqlMocks(page: Page) {
   await page.route("**/graphql", handler);
   await page.route("**/graphql/", handler);
   await page.route("**/graphql/**", handler);
+
+  const corsHeaders = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "access-control-allow-headers": "*",
+  };
+
+  await page.route("**/api/token*", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: corsHeaders,
+      });
+      return;
+    }
+
+    if (route.request().method() === "POST") {
+      let body: Record<string, unknown> = {};
+      try {
+        body = route.request().postDataJSON() || {};
+      } catch {
+        body = {};
+      }
+      if (body.password === "short" || body.password === "wrong") {
+        await route.fulfill({
+          status: 401,
+          headers: corsHeaders,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "No active account found with the given credentials" }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access: "e2e-access-token",
+          refresh: "e2e-refresh-token",
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: corsHeaders,
+      contentType: "application/json",
+      body: "{}",
+    });
+  });
 }
 
 export async function seedAuth(page: Page) {
@@ -267,7 +329,11 @@ export async function seedAuth(page: Page) {
 }
 
 export async function clearAuth(page: Page) {
+  // Clear once per tab: init scripts re-run on every navigation, which would
+  // otherwise wipe tokens set by a login flow before the next page loads.
   await page.addInitScript(() => {
+    if (window.sessionStorage.getItem("__e2e_auth_cleared")) return;
+    window.sessionStorage.setItem("__e2e_auth_cleared", "1");
     window.localStorage.removeItem("access_token");
     window.localStorage.removeItem("refresh_token");
   });
@@ -276,9 +342,10 @@ export async function clearAuth(page: Page) {
 /**
  * Visual regression helper.
  * - Chromium only (Firefox still runs functional coverage).
- * - Locally compares against committed baselines.
- * - In CI, attaches a full-page screenshot without failing on missing
- *   linux baselines (win32 baselines are committed for local runs).
+ * - Compares against the committed baseline for the current platform
+ *   (`*-chromium-linux.png` in CI, `*-chromium-win32.png` locally on Windows).
+ * - Regenerate baselines with `pnpm run test:e2e:update-snapshots` in the same
+ *   environment as the target baselines (see tests/README.md).
  */
 export async function expectVisualSnapshot(
   page: Page,
@@ -286,12 +353,6 @@ export async function expectVisualSnapshot(
   testInfo: import("@playwright/test").TestInfo,
 ) {
   testInfo.skip(testInfo.project.name !== "chromium", "Visual baselines are Chromium-only");
-
-  if (process.env.CI) {
-    const shot = await page.screenshot({ fullPage: true, animations: "disabled" });
-    await testInfo.attach(name, { body: shot, contentType: "image/png" });
-    return;
-  }
 
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }

@@ -66,7 +66,7 @@ class TestPaginatorStateQueries:
 
     def test_has_next_page_true_when_next_url_present(self) -> None:
         fetcher = MagicMock(
-            return_value=make_page([1], next_url=f"{BASE_URL}/api/events/?page=2")
+            return_value=make_page([1], next_url=f"{BASE_URL}/api/ingest/events/?page=2")
         )
         p: Paginator[ContractEvent] = Paginator(fetcher)
         p.next_page()
@@ -88,7 +88,7 @@ class TestPaginatorStateQueries:
             return_value=make_page(
                 [2],
                 next_url=None,
-                previous_url=f"{BASE_URL}/api/events/?page=1",
+                previous_url=f"{BASE_URL}/api/ingest/events/?page=1",
             )
         )
         p: Paginator[ContractEvent] = Paginator(fetcher)
@@ -140,7 +140,7 @@ class TestPaginatorNextPage:
     def test_fetches_sequential_pages(self) -> None:
         fetcher = MagicMock(
             side_effect=[
-                make_page([1], next_url=f"{BASE_URL}/api/events/?page=2"),
+                make_page([1], next_url=f"{BASE_URL}/api/ingest/events/?page=2"),
                 make_page([2], next_url=None),
             ]
         )
@@ -169,8 +169,8 @@ class TestPaginatorPreviousPage:
     def test_fetches_previous_page(self) -> None:
         fetcher = MagicMock(
             side_effect=[
-                make_page([1], next_url=f"{BASE_URL}/api/events/?page=2"),
-                make_page([2], previous_url=f"{BASE_URL}/api/events/?page=1"),
+                make_page([1], next_url=f"{BASE_URL}/api/ingest/events/?page=2"),
+                make_page([2], previous_url=f"{BASE_URL}/api/ingest/events/?page=1"),
                 make_page([1]),  # re-fetch page 1
             ]
         )
@@ -253,8 +253,8 @@ class TestPaginatorIterator:
     def test_iterates_all_pages(self) -> None:
         fetcher = MagicMock(
             side_effect=[
-                make_page([1], next_url=f"{BASE_URL}/api/events/?page=2"),
-                make_page([2], next_url=f"{BASE_URL}/api/events/?page=3"),
+                make_page([1], next_url=f"{BASE_URL}/api/ingest/events/?page=2"),
+                make_page([2], next_url=f"{BASE_URL}/api/ingest/events/?page=3"),
                 make_page([3], next_url=None),
             ]
         )
@@ -326,7 +326,7 @@ class TestAsyncPaginator:
     async def test_async_iterator_protocol(self) -> None:
         fetcher = AsyncMock(
             side_effect=[
-                make_page([1], next_url=f"{BASE_URL}/api/events/?page=2"),
+                make_page([1], next_url=f"{BASE_URL}/api/ingest/events/?page=2"),
                 make_page([2], next_url=None),
             ]
         )

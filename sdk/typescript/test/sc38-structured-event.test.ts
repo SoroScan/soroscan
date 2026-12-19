@@ -26,7 +26,7 @@ describe("recordStructuredEvent() — SC-38", () => {
     expect(result.status).toBe("submitted");
     expect(result.txHash).toBe("abc");
     const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://api.soroscan.io/api/record/structured/");
+    expect(url).toBe("https://api.soroscan.io/api/ingest/record/structured/");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({
       contract_id: "CABC",

@@ -74,7 +74,7 @@ class TestRecentEventsCLI:
         capsys,
     ) -> None:
         httpx_mock.add_response(
-            url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=10",
+            url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=10",
             json=RECENT_EVENTS_RESPONSE,
         )
 
@@ -94,7 +94,7 @@ class TestRecentEventsCLI:
         capsys,
     ) -> None:
         httpx_mock.add_response(
-            url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=5",
+            url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=5",
             json=RECENT_EVENTS_RESPONSE,
         )
 
@@ -119,7 +119,7 @@ class TestRecentEventsCLI:
         capsys,
     ) -> None:
         httpx_mock.add_response(
-            url=f"{base_url}/api/contracts/{CONTRACT_ID}/recent-events/?limit=10",
+            url=f"{base_url}/api/ingest/contracts/{CONTRACT_ID}/recent-events/?limit=10",
             json={"detail": "Not found."},
             status_code=404,
         )

@@ -153,6 +153,8 @@ export function BulkActionsToolbar({
         role="toolbar"
         aria-label={`Bulk actions for ${count} selected event${count !== 1 ? "s" : ""}`}
         aria-hidden={!visible}
+        // Hidden toolbar buttons must not stay focusable.
+        inert={!visible}
       >
         <div className={toolbarStyles.selectionInfo}>
           <span className={toolbarStyles.selectionCount}>

@@ -18,7 +18,7 @@ def test_events_json_output(
     response_data["results"] = [sample_event_data]
     httpx_mock.add_response(
         url=(
-            f"{base_url}/api/events/?page=1&page_size=10&ordering=-timestamp"
+            f"{base_url}/api/ingest/events/?page=1&page_size=10&ordering=-timestamp"
             "&contract__contract_id=CCAAA111222333444555666777888999AAABBBCCCDDDEEEFFF"
             "&event_type=transfer"
         ),
@@ -56,7 +56,7 @@ def test_events_table_output(
     response_data = sample_paginated_response.copy()
     response_data["results"] = [sample_event_data]
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/?page=1&page_size=1&ordering=-timestamp",
+        url=f"{base_url}/api/ingest/events/?page=1&page_size=1&ordering=-timestamp",
         json=response_data,
     )
 
@@ -78,7 +78,7 @@ def test_webhooks_list_json(
     response_data = sample_paginated_response.copy()
     response_data["results"] = [sample_webhook_data]
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/?page=1&page_size=50",
+        url=f"{base_url}/api/ingest/webhooks/?page=1&page_size=50",
         json=response_data,
     )
 
@@ -95,7 +95,7 @@ def test_webhooks_test_table(
     capsys,
 ) -> None:
     httpx_mock.add_response(
-        url=f"{base_url}/api/webhooks/1/test/",
+        url=f"{base_url}/api/ingest/webhooks/1/test/",
         json={"status": "test_webhook_queued"},
     )
 
@@ -115,7 +115,7 @@ def test_contracts_list_table(
     response_data = sample_paginated_response.copy()
     response_data["results"] = [sample_contract_data]
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/?page=1&page_size=50",
+        url=f"{base_url}/api/ingest/contracts/?page=1&page_size=50",
         json=response_data,
     )
 
@@ -132,7 +132,7 @@ def test_contracts_get_json(
     capsys,
 ) -> None:
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/1/",
+        url=f"{base_url}/api/ingest/contracts/1/",
         json=sample_contract_data,
     )
 
@@ -149,7 +149,7 @@ def test_record_event_json_output(
     capsys,
 ) -> None:
     httpx_mock.add_response(
-        url=f"{base_url}/api/record-event/",
+        url=f"{base_url}/api/ingest/record/",
         json={"status": "submitted", "tx_hash": "tx123", "transaction_status": "pending"},
     )
 
@@ -180,11 +180,12 @@ def test_events_api_error_prints_to_stderr(
     httpx_mock: HTTPXMock,
     capsys,
 ) -> None:
-    httpx_mock.add_response(
-        url=f"{base_url}/api/events/?page=1&page_size=10&ordering=-timestamp",
-        json={"detail": "Service unavailable"},
-        status_code=503,
-    )
+    for _ in range(4):
+        httpx_mock.add_response(
+            url=f"{base_url}/api/ingest/events/?page=1&page_size=10&ordering=-timestamp",
+            json={"detail": "Service unavailable"},
+            status_code=503,
+        )
 
     exit_code = main(["--base-url", base_url, "events"])
 
@@ -199,7 +200,7 @@ def test_events_empty_table(
     capsys,
 ) -> None:
     httpx_mock.add_response(
-        url=f"{base_url}/api/events/?page=1&page_size=10&ordering=-timestamp",
+        url=f"{base_url}/api/ingest/events/?page=1&page_size=10&ordering=-timestamp",
         json=sample_paginated_response,
     )
 
@@ -219,7 +220,7 @@ def test_contracts_events_json(
 ) -> None:
     contract_id = sample_event_data["contract_id"]
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{contract_id}/events/?limit=20",
+        url=f"{base_url}/api/ingest/contracts/{contract_id}/events/?limit=20",
         json=[sample_event_data],
     )
 
@@ -249,7 +250,7 @@ def test_contracts_health_table(
 ) -> None:
     contract_id = "CCAAA111222333444555666777888999AAABBBCCCDDDEEEFFF"
     httpx_mock.add_response(
-        url=f"{base_url}/api/contracts/{contract_id}/health/",
+        url=f"{base_url}/api/ingest/contracts/{contract_id}/health/",
         json={
             "contract_id": contract_id,
             "status": "healthy",
@@ -309,3 +310,61 @@ def test_cli_help_lists_core_commands() -> None:
     assert "events" in help_text
     assert "webhooks" in help_text
     assert "contracts" in help_text
+
+
+# Issue #1706: make existing read-only SDK methods available from the CLI.
+def test_new_read_only_subcommands_appear_in_help() -> None:
+    from soroscan.cli import build_parser
+
+    help_text = build_parser().format_help()
+    for name in ("indexer-check", "admin", "contract-status"):
+        assert name in help_text
+
+
+def test_indexer_check_json_true_and_false(base_url, httpx_mock: HTTPXMock, capsys) -> None:
+    address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    url = f"{base_url}/api/ingest/indexers/check/?indexer_address={address}"
+    for authorized in (True, False):
+        httpx_mock.add_response(url=url, json={"is_indexer": authorized})
+        assert main([
+            "--base-url", base_url, "indexer-check", address, "--output", "json"
+        ]) == 0
+        assert json.loads(capsys.readouterr().out) == {"is_indexer": authorized}
+
+
+def test_admin_table_and_json(base_url, httpx_mock: HTTPXMock, capsys) -> None:
+    address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    url = f"{base_url}/api/ingest/contract/admin/"
+    httpx_mock.add_response(url=url, json={"admin_address": address})
+    assert main(["--base-url", base_url, "admin"]) == 0
+    assert address in capsys.readouterr().out
+
+    httpx_mock.add_response(url=url, json={"admin_address": None})
+    assert main(["--base-url", base_url, "admin", "--output", "json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"admin_address": None}
+
+
+def test_contract_status_table_and_json(base_url, httpx_mock: HTTPXMock, capsys) -> None:
+    url = f"{base_url}/api/contract-status/"
+    status = {"paused": False, "admin": "GTESTADMIN", "total_events": 19}
+    httpx_mock.add_response(url=url, json=status)
+    assert main(["--base-url", base_url, "contract-status"]) == 0
+    output = capsys.readouterr().out
+    assert "total_events" in output and "19" in output
+
+    httpx_mock.add_response(url=url, json=status)
+    assert main(["--base-url", base_url, "contract-status", "--output", "json"]) == 0
+    assert json.loads(capsys.readouterr().out) == status
+
+
+def test_new_cli_subcommands_preserve_api_error_handling(
+    base_url, httpx_mock: HTTPXMock, capsys
+) -> None:
+    for _ in range(4):
+        httpx_mock.add_response(
+            url=f"{base_url}/api/contract-status/",
+            json={"detail": "Service unavailable"},
+            status_code=503,
+        )
+    assert main(["--base-url", base_url, "contract-status"]) == 1
+    assert "Error" in capsys.readouterr().err

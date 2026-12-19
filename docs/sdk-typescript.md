@@ -1,6 +1,7 @@
 # TypeScript SDK
 
-The **@soroscan/sdk** is the official TypeScript/JavaScript client for SoroScan. It is designed to work in both server-side (Node.js) and client-side (Browser, React, Vite) environments.
+The **@soroscan/sdk** is the official TypeScript/JavaScript client for SoroScan. It is designed to work in both
+server-side (Node.js) and client-side (Browser, React, Vite) environments.
 
 ## Installation
 
@@ -62,6 +63,7 @@ do {
   after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
 } while (after);
 ```
+
 ### Tagged Events (SC-24)
 
 You can submit events classified by up to 4 tags to support efficient event category indexing:
@@ -77,8 +79,29 @@ const response = await client.recordTaggedEvent({
 console.log(`Status: ${response.status}, tags: ${response.tags.join(", ")}`);
 ```
 
-## Features
+### Contract Statistics (SC-42)
 
+`getContractStats(contractId)` returns aggregate statistics for a tracked contract as a typed
+`ContractStats` object. The argument is the contract's **database id** (the `{id}` used by
+`GET /api/ingest/contracts/{id}/stats/`), not its Stellar address. The returned `contractId`
+field is the Stellar address reported by the API.
+
+```typescript
+import { SoroScanClient, type ContractStats } from "@soroscan/sdk";
+
+const stats: ContractStats = await client.getContractStats("42");
+
+console.log(stats.contractId);       // Stellar address
+console.log(stats.totalEvents);      // number of indexed events
+console.log(stats.uniqueEventTypes); // distinct event types
+console.log(stats.latestLedger);     // number | null
+console.log(stats.lastActivity);     // ISO date string | null
+```
+
+Errors use the standard SDK error classes: an unknown contract id throws `SoroScanNotFoundError`
+(HTTP 404), and a malformed response throws `SoroScanValidationError`.
+
+## Features
 
 - **Strict Typing**: Full TypeScript support for all request and response shapes.
 - **Zero Dependencies**: Uses native `fetch` API for a minimal footprint.
@@ -101,20 +124,5 @@ try {
 
 For more details, see the [TypeScript SDK README](https://github.com/Harbduls/soroscan/tree/main/sdk/typescript).
 
-If you want to add or maintain SDK methods, use the [SDK Development Guide](./contributing/sdk-development.md) and the comprehensive [SDK & Library Development Guide](./sdk/sdk-development-guide.md).
-
-## React hooks and Apollo Client
-
-The optional hooks package (`@soroscan/sdk/hooks`) supports Apollo Client 4. Install `@apollo/client`, `graphql`, `rxjs`, and React in the consuming application. Apollo Client 4 exports React APIs from `@apollo/client/react`; for example:
-
-```typescript
-import { ApolloClient, InMemoryCache } from "@apollo/client";
-import { ApolloProvider } from "@apollo/client/react";
-
-const apollo = new ApolloClient({
-  uri: "https://api.soroscan.io/graphql/",
-  cache: new InMemoryCache(),
-});
-```
-
-**Breaking change in SDK 0.2.0:** the React hooks peer dependency now requires Apollo Client 4 (`^4.0.0`). Applications using Apollo Client 3 cannot use SDK 0.2.x hooks until they upgrade Apollo Client; use SDK 0.1.x to stay on Apollo Client 3. Apollo Client 4 also moves React APIs to the `/react` entry point.
+If you want to add or maintain SDK methods, use the [SDK Development Guide](./contributing/sdk-development.md) and the
+comprehensive [SDK & Library Development Guide](./sdk/sdk-development-guide.md).

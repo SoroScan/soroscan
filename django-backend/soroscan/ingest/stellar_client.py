@@ -350,7 +350,12 @@ class SorobanClient:
         self.secret_key = secret_key or settings.INDEXER_SECRET_KEY
 
         self.server = SorobanServer(self.rpc_url)
-        self.keypair = Keypair.from_secret(self.secret_key) if self.secret_key else None
+        self.keypair = None
+        if self.secret_key:
+            try:
+                self.keypair = Keypair.from_secret(self.secret_key)
+            except Exception:
+                logger.warning("INDEXER_SECRET_KEY is invalid or a placeholder; keypair signing will be disabled.")
 
         # Invocation tracking infrastructure
         self._rate_limiter = RateLimiter(rate=10)
@@ -882,7 +887,7 @@ class SorobanClient:
                 "contractIds": [contract_id],
             }
         ]
-        pagination = {"limit": 200}
+        limit = 200
 
         try:
             response = execute_with_circuit_breaker(
@@ -891,7 +896,7 @@ class SorobanClient:
                 start_ledger=start_ledger,
                 end_ledger=end_ledger,
                 filters=filters,
-                pagination=pagination,
+                limit=limit,
             )
         except TypeError:
             # Some SDK variants do not support end_ledger.
@@ -900,7 +905,7 @@ class SorobanClient:
                 self.server.get_events,
                 start_ledger=start_ledger,
                 filters=filters,
-                pagination=pagination,
+                limit=limit,
             )
 
         events = list(getattr(response, "events", []) or [])
@@ -961,28 +966,39 @@ class SorobanClient:
         """
         try:
             # Extract source account
-            caller = getattr(tx_response, "source_account", "")
+            caller = _get_attr_or_key(tx_response, "source_account") or ""
             if not caller:
                 raise ValueError("No source account in transaction")
 
             # Extract ledger sequence
-            ledger_sequence = getattr(tx_response, "ledger", 0)
+            ledger_sequence = _get_attr_or_key(tx_response, "ledger") or 0
 
             # Extract contract and function from transaction envelope
             # The transaction response contains the envelope with operations
-            envelope = getattr(tx_response, "envelope_xdr", None)
+            envelope = _get_attr_or_key(tx_response, "envelope_xdr")
             if not envelope:
                 raise ValueError("No envelope in transaction response")
 
-            # For now, we'll extract basic info from the response
-            # In a real implementation, we'd parse the XDR envelope
-            # This is a simplified version that assumes the response has these fields
-            contract = ""
-            function_name = ""
-            parameters = {}
+            # RPC adapters that provide a decoded operation expose these
+            # fields directly; the envelope remains the validity check.
+            contract = (
+                _get_attr_or_key(tx_response, "contract_id")
+                or _get_attr_or_key(tx_response, "contract")
+                or ""
+            )
+            function_name = (
+                _get_attr_or_key(tx_response, "function_name")
+                or _get_attr_or_key(tx_response, "function")
+                or ""
+            )
+            parameters = (
+                _get_attr_or_key(tx_response, "parameters")
+                or _get_attr_or_key(tx_response, "args")
+                or {}
+            )
 
             # Try to extract from result_xdr if available
-            result_xdr = getattr(tx_response, "result_xdr", None)
+            result_xdr = _get_attr_or_key(tx_response, "result_xdr")
 
             # Store result as XDR-encoded dict
             result = None
@@ -1050,7 +1066,7 @@ class SorobanClient:
                 tx_hash,
             )
 
-            if not tx_response or getattr(tx_response, "status", None) == "NOT_FOUND":
+            if not tx_response or _get_attr_or_key(tx_response, "status") == "NOT_FOUND":
                 return InvocationData(
                     caller="",
                     contract="",

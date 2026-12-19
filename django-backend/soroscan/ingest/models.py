@@ -6,7 +6,7 @@ import secrets
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
@@ -18,7 +18,6 @@ User = get_user_model()
 
 class Organization(models.Model):
     """Top-level tenant boundary for contracts, teams, and members."""
-
 
     class Tier(models.TextChoices):
         FREE = "free", "Free"
@@ -392,6 +391,26 @@ class TrackedContract(models.Model):
         blank=True,
         db_index=True,
         help_text="Last ledger sequence that was indexed for this contract",
+    )
+    class ContractType(models.TextChoices):
+        TOKEN = "token", "Token"
+        NFT = "nft", "NFT"
+        DEX = "dex", "DEX"
+        LENDING = "lending", "Lending"
+        CUSTOM = "custom", "Custom"
+
+    contract_type = models.CharField(
+        max_length=16,
+        choices=ContractType.choices,
+        null=True,
+        blank=True,
+        help_text="Kind of contract; unset is reported as 'custom'",
+    )
+    creator = models.CharField(
+        max_length=56,
+        null=True,
+        blank=True,
+        help_text="Stellar address that deployed the contract",
     )
     is_active = models.BooleanField(default=True, help_text="Whether indexing is active")
     last_event_at = models.DateTimeField(
@@ -1318,7 +1337,8 @@ class IndexerState(models.Model):
     """
 
     key = models.CharField(max_length=50, unique=True, primary_key=True)
-    value = models.CharField(max_length=200)
+    # TextField: reconciliation stores JSON blobs that exceed 200 chars.
+    value = models.TextField()
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -2033,12 +2053,12 @@ class IngestError(models.Model):
     """
     Tracks ingestion errors for admin visibility.
     """
-    
+
     class ErrorType(models.TextChoices):
         DECODE_ERROR = "decode_error", "Decode Error"
         VALIDATION_ERROR = "validation_error", "Validation Error"
         RPC_ERROR = "rpc_error", "RPC Error"
-    
+
     error_type = models.CharField(
         max_length=32,
         choices=ErrorType.choices,
@@ -2065,19 +2085,19 @@ class IngestError(models.Model):
         help_text="Transaction hash if available",
     )
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["error_type", "contract_id", "created_at"]),
             models.Index(fields=["created_at"]),
         ]
-    
+
     def save(self, *args, **kwargs):
         if not self.sample_error:
             self.sample_error = self.error_message[:500]
         super().save(*args, **kwargs)
-    
+
     def __str__(self):
         return f"{self.error_type}: {self.contract_id} at {self.created_at}"
 
@@ -2115,12 +2135,13 @@ class ContractMetadata(models.Model):
 
     def clean(self):
         from django.core.exceptions import ValidationError
+
         errors = {}
-        
+
         # Validate name is not empty or just whitespace
         if not self.name or not self.name.strip():
             errors["name"] = "Name cannot be empty or just whitespace."
-        
+
         # Validate tags is a list of strings
         if not isinstance(self.tags, list):
             errors["tags"] = "Tags must be a list of strings."
@@ -2135,11 +2156,11 @@ class ContractMetadata(models.Model):
                 if not tag.strip():
                     errors["tags"] = f"Tag at index {i} cannot be empty or just whitespace."
                     break
-        
+
         # Validate description length (optional, but reasonable limit)
         if len(self.description) > 10000:
             errors["description"] = "Description is too long (max 10000 characters)."
-        
+
         if errors:
             raise ValidationError(errors)
 
@@ -2230,6 +2251,24 @@ class ContractVerification(models.Model):
 
     def __str__(self):
         return f"Verification for {self.contract.contract_id[:8]}... ({self.status})"
+
+    def mark_verified(self, bytecode_hash: str) -> None:
+        """Record a successful verification and persist the updated fields."""
+        from django.utils import timezone
+
+        self.bytecode_hash = bytecode_hash
+        self.status = self.Status.VERIFIED
+        self.verified_at = timezone.now()
+        self.error_message = ""
+        self.save(
+            update_fields=["bytecode_hash", "status", "verified_at", "error_message"]
+        )
+
+    def mark_failed(self, reason: str) -> None:
+        """Record a failed verification without touching verified_at."""
+        self.status = self.Status.FAILED
+        self.error_message = reason
+        self.save(update_fields=["status", "error_message"])
 
 
 # ---------------------------------------------------------------------------

@@ -16,14 +16,19 @@ on:
       - "django-backend/**"
       - ".github/workflows/pact-tests.yml"
 
+# Superseded PR runs are cancelled; branch pushes on main/dev are allowed to finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   consumer-typescript:
     name: Consumer tests (TypeScript SDK)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
@@ -38,7 +43,7 @@ jobs:
         run: npm run test:pact
 
       - name: Upload generated pact files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pact-contracts-typescript
           path: pacts/*.json
@@ -47,11 +52,11 @@ jobs:
     name: Consumer tests (Python SDK)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
@@ -63,7 +68,7 @@ jobs:
         run: pytest tests/test_pact_consumer.py -v
 
       - name: Upload generated pact files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pact-contracts-python
           path: pacts/*.json
@@ -99,23 +104,23 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download TypeScript pact artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pact-contracts-typescript
           path: pacts
 
       - name: Download Python pact artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pact-contracts-python
           path: pacts
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: django-backend/requirements.txt
 

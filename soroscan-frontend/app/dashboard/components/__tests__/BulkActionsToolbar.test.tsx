@@ -71,6 +71,8 @@ const defaultProps = {
   tagSuggestions: ["urgent", "review"],
 };
 
+const getById = (id: string) => document.getElementById(id) as HTMLElement;
+
 describe("BulkActionsToolbar", () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -204,7 +206,7 @@ describe("BulkActionsToolbar", () => {
     it("calls resendWebhooks and shows progress on confirm", async () => {
       render(<BulkActionsToolbar {...defaultProps} selectedIds={new Set(["1"])} />);
       fireEvent.click(screen.getByTitle("Resend webhooks for selected events"));
-      fireEvent.click(screen.getById("confirm-modal-confirm"));
+      fireEvent.click(getById("confirm-modal-confirm"));
 
       await waitFor(() => {
         expect(mockResendWebhooks).toHaveBeenCalledWith(
@@ -227,7 +229,7 @@ describe("BulkActionsToolbar", () => {
 
       render(<BulkActionsToolbar {...defaultProps} selectedIds={new Set(["1", "2"])} />);
       fireEvent.click(screen.getByTitle("Resend webhooks for selected events"));
-      fireEvent.click(screen.getById("confirm-modal-confirm"));
+      fireEvent.click(getById("confirm-modal-confirm"));
 
       await waitFor(() => {
         expect(screen.getByText(/1 succeeded/i)).toBeInTheDocument();
@@ -249,7 +251,7 @@ describe("BulkActionsToolbar", () => {
     it("disables confirm button when tag input is empty", () => {
       render(<BulkActionsToolbar {...defaultProps} selectedIds={new Set(["1"])} />);
       fireEvent.click(screen.getByTitle("Add a tag to selected events"));
-      const confirmBtn = screen.getById("confirm-modal-confirm");
+      const confirmBtn = getById("confirm-modal-confirm");
       expect(confirmBtn).toBeDisabled();
     });
 
@@ -259,7 +261,7 @@ describe("BulkActionsToolbar", () => {
       fireEvent.change(screen.getByPlaceholderText(/e.g. urgent/i), {
         target: { value: "test-tag" },
       });
-      expect(screen.getById("confirm-modal-confirm")).not.toBeDisabled();
+      expect(getById("confirm-modal-confirm")).not.toBeDisabled();
     });
 
     it("calls tagEvents and onBulkTagSuccess on confirm", async () => {
@@ -276,7 +278,7 @@ describe("BulkActionsToolbar", () => {
       fireEvent.change(screen.getByPlaceholderText(/e.g. urgent/i), {
         target: { value: "my-tag" },
       });
-      fireEvent.click(screen.getById("confirm-modal-confirm"));
+      fireEvent.click(getById("confirm-modal-confirm"));
 
       await waitFor(() => {
         expect(mockTagEvents).toHaveBeenCalledWith(
@@ -316,7 +318,7 @@ describe("BulkActionsToolbar", () => {
       );
 
       fireEvent.click(screen.getByTitle("Delete selected events"));
-      fireEvent.click(screen.getById("confirm-modal-confirm"));
+      fireEvent.click(getById("confirm-modal-confirm"));
 
       await waitFor(() => {
         expect(mockDeleteEvents).toHaveBeenCalledWith(
@@ -356,7 +358,7 @@ describe("BulkActionsToolbar", () => {
 
       render(<BulkActionsToolbar {...defaultProps} selectedIds={new Set(["1", "2"])} />);
       fireEvent.click(screen.getByTitle("Delete selected events"));
-      fireEvent.click(screen.getById("confirm-modal-confirm"));
+      fireEvent.click(getById("confirm-modal-confirm"));
 
       await waitFor(() => {
         expect(screen.getByRole("progressbar")).toBeInTheDocument();
@@ -380,11 +382,3 @@ declare global {
     }
   }
 }
-
-// Extend screen to support getByText with an aria-hidden element
-// (RTL already supports this, we just add a helper for id-based lookup)
-Object.defineProperty(screen, "getById", {
-  get() {
-    return (id: string) => document.getElementById(id) as HTMLElement;
-  },
-});
