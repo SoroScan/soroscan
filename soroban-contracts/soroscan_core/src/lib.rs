@@ -1413,6 +1413,67 @@ mod tests {
     }
 
     #[test]
+    fn test_latest_by_contract() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let (client, admin, indexer) = setup_contract(&env);
+        let contract_a = Address::generate(&env);
+        let contract_b = Address::generate(&env);
+
+        client.add_indexer(&admin, &indexer);
+
+        // Nothing recorded yet for either contract.
+        assert!(client.latest_by_contract(&contract_a).is_none());
+        assert!(client.latest_by_contract(&contract_b).is_none());
+
+        let first_hash = BytesN::from_array(&env, &[1u8; 32]);
+        client.record_event(&indexer, &contract_a, &symbol_short!("swap"), &first_hash);
+
+        let latest = client
+            .latest_by_contract(&contract_a)
+            .expect("event should be stored for the contract");
+        assert_eq!(latest.contract_id, contract_a);
+        assert_eq!(latest.event_type, symbol_short!("swap"));
+        assert_eq!(latest.payload_hash, first_hash);
+
+        // A second event for the same contract replaces the first one.
+        let second_hash = BytesN::from_array(&env, &[2u8; 32]);
+        client.record_event(
+            &indexer,
+            &contract_a,
+            &symbol_short!("transfer"),
+            &second_hash,
+        );
+
+        let latest = client
+            .latest_by_contract(&contract_a)
+            .expect("event should be stored for the contract");
+        assert_eq!(latest.event_type, symbol_short!("transfer"));
+        assert_eq!(latest.payload_hash, second_hash);
+
+        // Another contract keeps its own latest record.
+        let other_hash = BytesN::from_array(&env, &[3u8; 32]);
+        client.record_event(&indexer, &contract_b, &symbol_short!("mint"), &other_hash);
+
+        let latest_a = client
+            .latest_by_contract(&contract_a)
+            .expect("contract_a should keep its own record");
+        assert_eq!(latest_a.event_type, symbol_short!("transfer"));
+        assert_eq!(latest_a.payload_hash, second_hash);
+
+        let latest_b = client
+            .latest_by_contract(&contract_b)
+            .expect("contract_b should have its own record");
+        assert_eq!(latest_b.event_type, symbol_short!("mint"));
+        assert_eq!(latest_b.payload_hash, other_hash);
+
+        // An unknown contract returns None.
+        let unknown = Address::generate(&env);
+        assert!(client.latest_by_contract(&unknown).is_none());
+    }
+
+    #[test]
     fn test_contract_event_count() {
         let env = Env::default();
         env.mock_all_auths();
