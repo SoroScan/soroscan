@@ -102,3 +102,19 @@ try {
 For more details, see the [TypeScript SDK README](https://github.com/Harbduls/soroscan/tree/main/sdk/typescript).
 
 If you want to add or maintain SDK methods, use the [SDK Development Guide](./contributing/sdk-development.md) and the comprehensive [SDK & Library Development Guide](./sdk/sdk-development-guide.md).
+
+## React hooks and Apollo Client
+
+The optional hooks package (`@soroscan/sdk/hooks`) supports Apollo Client 4. Install `@apollo/client`, `graphql`, `rxjs`, and React in the consuming application. Apollo Client 4 exports React APIs from `@apollo/client/react`; for example:
+
+```typescript
+import { ApolloClient, InMemoryCache } from "@apollo/client";
+import { ApolloProvider } from "@apollo/client/react";
+
+const apollo = new ApolloClient({
+  uri: "https://api.soroscan.io/graphql/",
+  cache: new InMemoryCache(),
+});
+```
+
+**Breaking change in SDK 0.2.0:** the React hooks peer dependency now requires Apollo Client 4 (`^4.0.0`). Applications using Apollo Client 3 cannot use SDK 0.2.x hooks until they upgrade Apollo Client; use SDK 0.1.x to stay on Apollo Client 3. Apollo Client 4 also moves React APIs to the `/react` entry point.
