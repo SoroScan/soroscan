@@ -83,6 +83,24 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-export.txt
 
+      # Issue #2111 — run Django's deployment checks with production-like
+      # settings (DEBUG off, long test-only SECRET_KEY, explicit host).
+      # No real secrets are used; SECRET_KEY is a throwaway CI value.
+      - name: Django deployment checks
+        working-directory: ./django-backend
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_soroscan
+          REDIS_URL: redis://localhost:6379/0
+          SECRET_KEY: ci-only-deployment-check-key-0123456789abcdefghijklmnopqrstuvwxyz0123456789
+          DEBUG: 'False'
+          ALLOWED_HOSTS: ci.soroscan.example
+          SOROBAN_RPC_URL: https://soroban-testnet.stellar.org
+          STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
+          SOROSCAN_CONTRACT_ID: CCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          LOG_FORMAT: ""
+          SENTRY_DSN: ""
+        run: python manage.py check --deploy --fail-level WARNING
+
       - name: Check for missing Django migrations
         working-directory: ./django-backend
         env:
