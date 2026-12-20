@@ -1413,6 +1413,42 @@ mod tests {
     }
 
     #[test]
+    fn test_latest_by_contract() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let (client, admin, indexer) = setup_contract(&env);
+        let contract_a = Address::generate(&env);
+        let contract_b = Address::generate(&env);
+
+        client.add_indexer(&admin, &indexer);
+
+        let record = |contract: &Address, event_type: Symbol, byte: u8| {
+            let payload_hash = BytesN::from_array(&env, &[byte; 32]);
+            client.record_event(&indexer, contract, &event_type, &payload_hash);
+            EventRecord {
+                contract_id: contract.clone(),
+                event_type,
+                payload_hash,
+                ledger: env.ledger().sequence(),
+                timestamp: env.ledger().timestamp(),
+            }
+        };
+
+        assert_eq!(client.latest_by_contract(&contract_a), None);
+        let first = record(&contract_a, symbol_short!("swap"), 1);
+        assert_eq!(client.latest_by_contract(&contract_a), Some(first));
+        assert_eq!(client.latest_by_contract(&contract_b), None);
+
+        let other = record(&contract_b, symbol_short!("transfer"), 2);
+        let latest = record(&contract_a, symbol_short!("transfer"), 3);
+
+        assert_eq!(client.latest_by_contract(&contract_a), Some(latest));
+        assert_eq!(client.latest_by_contract(&contract_b), Some(other));
+        assert_eq!(client.latest_by_contract(&Address::generate(&env)), None);
+    }
+
+    #[test]
     fn test_contract_event_count() {
         let env = Env::default();
         env.mock_all_auths();
