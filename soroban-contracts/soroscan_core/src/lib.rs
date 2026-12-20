@@ -1423,54 +1423,29 @@ mod tests {
 
         client.add_indexer(&admin, &indexer);
 
-        // Nothing recorded yet for either contract.
-        assert!(client.latest_by_contract(&contract_a).is_none());
-        assert!(client.latest_by_contract(&contract_b).is_none());
+        let record = |contract: &Address, event_type: Symbol, byte: u8| {
+            let payload_hash = BytesN::from_array(&env, &[byte; 32]);
+            client.record_event(&indexer, contract, &event_type, &payload_hash);
+            EventRecord {
+                contract_id: contract.clone(),
+                event_type,
+                payload_hash,
+                ledger: env.ledger().sequence(),
+                timestamp: env.ledger().timestamp(),
+            }
+        };
 
-        let first_hash = BytesN::from_array(&env, &[1u8; 32]);
-        client.record_event(&indexer, &contract_a, &symbol_short!("swap"), &first_hash);
+        assert_eq!(client.latest_by_contract(&contract_a), None);
+        let first = record(&contract_a, symbol_short!("swap"), 1);
+        assert_eq!(client.latest_by_contract(&contract_a), Some(first));
+        assert_eq!(client.latest_by_contract(&contract_b), None);
 
-        let latest = client
-            .latest_by_contract(&contract_a)
-            .expect("event should be stored for the contract");
-        assert_eq!(latest.contract_id, contract_a);
-        assert_eq!(latest.event_type, symbol_short!("swap"));
-        assert_eq!(latest.payload_hash, first_hash);
+        let other = record(&contract_b, symbol_short!("transfer"), 2);
+        let latest = record(&contract_a, symbol_short!("transfer"), 3);
 
-        // A second event for the same contract replaces the first one.
-        let second_hash = BytesN::from_array(&env, &[2u8; 32]);
-        client.record_event(
-            &indexer,
-            &contract_a,
-            &symbol_short!("transfer"),
-            &second_hash,
-        );
-
-        let latest = client
-            .latest_by_contract(&contract_a)
-            .expect("event should be stored for the contract");
-        assert_eq!(latest.event_type, symbol_short!("transfer"));
-        assert_eq!(latest.payload_hash, second_hash);
-
-        // Another contract keeps its own latest record.
-        let other_hash = BytesN::from_array(&env, &[3u8; 32]);
-        client.record_event(&indexer, &contract_b, &symbol_short!("mint"), &other_hash);
-
-        let latest_a = client
-            .latest_by_contract(&contract_a)
-            .expect("contract_a should keep its own record");
-        assert_eq!(latest_a.event_type, symbol_short!("transfer"));
-        assert_eq!(latest_a.payload_hash, second_hash);
-
-        let latest_b = client
-            .latest_by_contract(&contract_b)
-            .expect("contract_b should have its own record");
-        assert_eq!(latest_b.event_type, symbol_short!("mint"));
-        assert_eq!(latest_b.payload_hash, other_hash);
-
-        // An unknown contract returns None.
-        let unknown = Address::generate(&env);
-        assert!(client.latest_by_contract(&unknown).is_none());
+        assert_eq!(client.latest_by_contract(&contract_a), Some(latest));
+        assert_eq!(client.latest_by_contract(&contract_b), Some(other));
+        assert_eq!(client.latest_by_contract(&Address::generate(&env)), None);
     }
 
     #[test]
