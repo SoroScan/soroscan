@@ -131,6 +131,18 @@ jobs:
         working-directory: ./django-backend
         run: python -m ruff check .
 
+      # Issue #2110 — Bandit static security scan. Version is pinned via
+      # django-backend/requirements-security.txt; -ll reports medium severity
+      # and above. -x matches fnmatch/substring against the full file path
+      # (no `**` support), so tests/ and migrations/ are excluded with
+      # separator-agnostic globs for both Linux CI and local Windows runs.
+      - name: Install Bandit (pinned)
+        working-directory: ./django-backend
+        run: python -m pip install -r requirements-security.txt
+
+      - name: Bandit security scan
+        run: bandit -r django-backend/soroscan -x "*tests/*,*tests\*,*migrations/*,*migrations\*" -ll
+
       - name: Upload HTML coverage report as artifact
         if: always()
         uses: actions/upload-artifact@v7

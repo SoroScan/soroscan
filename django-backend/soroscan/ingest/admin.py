@@ -79,7 +79,8 @@ class AdminAuditMixin:
             first = forwarded.split(",", maxsplit=1)[0].strip()
             if first:
                 return first
-        return request.META.get("REMOTE_ADDR") or "0.0.0.0"
+        # "0.0.0.0" here is a placeholder IP value for audit rows, not a bind
+        return request.META.get("REMOTE_ADDR") or "0.0.0.0"  # nosec B104 # audit placeholder IP value, not a socket bind
 
     def _normalize_changes(self, message):
         if isinstance(message, (dict, list)):
