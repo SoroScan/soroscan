@@ -28,6 +28,7 @@ jobs:
   consumer-typescript:
     name: Consumer tests (TypeScript SDK)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -52,6 +53,7 @@ jobs:
   consumer-python:
     name: Consumer tests (Python SDK)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -77,6 +79,7 @@ jobs:
   provider-verification:
     name: Producer verification (Django API)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [consumer-typescript, consumer-python]
 
     services:

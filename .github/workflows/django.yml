@@ -40,6 +40,7 @@ jobs:
   test:
     name: Tests & coverage
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     services:
       postgres:
@@ -182,6 +183,7 @@ jobs:
   migration-rollbacks:
     name: Migration rollback tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     services:
       postgres:
