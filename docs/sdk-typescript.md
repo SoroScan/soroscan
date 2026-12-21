@@ -36,7 +36,36 @@ const events = await client.getEvents({
 for (const event of events.items) {
   console.log(`[${event.ledger}] ${event.type}: ${event.txHash}`);
 }
+
+const event = await client.getEvent("123");
+console.log(event.contractId, event.value);
 ```
+
+`getEvent(id)` retrieves one event by its database id and returns a `ContractEvent`.
+An unknown id throws `SoroScanNotFoundError`.
+
+### Managing Tracked Contracts
+
+The following methods require authentication with an API key:
+
+```typescript
+const contract = await client.createContract({
+  contractId: "CCAAA...",
+  name: "Example token",
+  network: "mainnet",
+  contractType: "token",
+});
+
+const updated = await client.updateContract(contract.id, {
+  name: "Renamed token",
+});
+
+await client.deleteContract(contract.id);
+```
+
+`updateContract` and `deleteContract` are restricted to the contract owner or
+staff. Invalid contract data throws `SoroScanValidationError`; missing records
+throw `SoroScanNotFoundError`.
 
 ## Advanced Features
 

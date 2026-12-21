@@ -228,6 +228,25 @@ export interface GetContractParams {
   contractId: ContractId;
 }
 
+export interface CreateContractParams {
+  contractId: ContractId;
+  name: string;
+  network?: Network;
+  contractType?: ContractType;
+  creator?: StellarAddress;
+  alias?: string;
+  description?: string;
+}
+
+export interface UpdateContractParams {
+  name?: string;
+  network?: Network;
+  contractType?: ContractType;
+  creator?: StellarAddress;
+  alias?: string;
+  description?: string;
+}
+
 /** Event type summary returned by the SC-17 contract event-types endpoint. */
 export interface ContractEventTypeInfo {
   event_type: EventType;

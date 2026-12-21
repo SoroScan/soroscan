@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import logging
 
-from django.db.models import Q
+from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import (
+    AllowAny,
+    IsAuthenticated,
+    IsAuthenticatedOrReadOnly,
+)
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
@@ -26,6 +30,7 @@ from soroscan.ingest.models import (
 )
 from soroscan.ingest.serializers import (
     RecordEventsBatchRequestSerializer,
+    TrackedContractSerializer,
     _is_valid_account_address,
 )
 from soroscan.ingest.stellar_client import (
@@ -37,7 +42,11 @@ from soroscan.ingest.url_safety import UnsafeOutboundURL, check_outbound_url
 from soroscan.ingest.services.contract_health import build_contract_health
 from soroscan.ingest.services.webhook_replay import create_replay_job
 from soroscan.ingest.services.webhook_test_delivery import send_test_webhook
-from soroscan.throttles import IngestRateThrottle
+from soroscan.throttles import (
+    APIKeyThrottle,
+    DynamicEndpointThrottle,
+    IngestRateThrottle,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +172,20 @@ def _event_to_sdk(event: ContractEvent) -> dict:
 
 
 def _contract_to_sdk(contract: TrackedContract) -> dict:
-    verification = ContractVerification.objects.filter(contract=contract).first()
+    if hasattr(contract, "_v1_verified"):
+        verified = contract._v1_verified
+        verified_at = contract._v1_verified_at
+    else:
+        verification = ContractVerification.objects.filter(contract=contract).first()
+        verified = (
+            verification is not None
+            and verification.status == ContractVerification.Status.VERIFIED
+        )
+        verified_at = verification.verified_at if verification else None
+    total_events = getattr(contract, "_v1_total_events", None)
+    if total_events is None:
+        total_events = contract.events.count()
+
     return {
         "id": contract.contract_id,
         "network": contract.network,
@@ -173,13 +195,10 @@ def _contract_to_sdk(contract: TrackedContract) -> dict:
         "createdAt": _isoformat(contract.created_at),
         "createdLedger": contract.last_indexed_ledger or 0,
         "lastActivityAt": _isoformat(contract.last_event_at),
-        "totalEvents": contract.events.count(),
+        "totalEvents": total_events,
         "spec": None,
-        "verified": (
-            verification is not None
-            and verification.status == ContractVerification.Status.VERIFIED
-        ),
-        "verifiedAt": _isoformat(verification.verified_at) if verification else None,
+        "verified": verified,
+        "verifiedAt": _isoformat(verified_at),
         "sourceCode": None,
         "label": contract.name,
     }
@@ -343,6 +362,9 @@ def _paginate_events(
 )
 @api_view(["GET"])
 @permission_classes([AllowAny])
+@throttle_classes(
+    [DynamicEndpointThrottle, APIKeyThrottle, AnonRateThrottle, UserRateThrottle]
+)
 def list_events(request):
     """
     List contract events in the cursor-based shape expected by the TypeScript SDK.
@@ -382,6 +404,35 @@ def list_events(request):
         return _invalid_cursor_response(exc)
 
     return Response(_paginate_events(queryset, first, cursor_values))
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get an event",
+    operation_id="v1_events_get",
+    responses={200: EventItem, 404: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def get_event(request, event_id: str):
+    """Retrieve one event by its numeric database id."""
+    if not event_id.isdecimal():
+        return _event_not_found()
+    event = (
+        ContractEvent.objects.select_related("contract")
+        .filter(pk=event_id)
+        .first()
+    )
+    if event is None:
+        return _event_not_found()
+    return Response(_event_to_sdk(event))
+
+
+def _event_not_found() -> Response:
+    return Response(
+        {"code": "NOT_FOUND", "message": "Event not found"},
+        status=status.HTTP_404_NOT_FOUND,
+    )
 
 
 @extend_schema(
@@ -560,14 +611,102 @@ def _contract_not_found() -> Response:
     )
 
 
+_CONTRACT_INPUT_KEYS = {
+    "contractId": "contract_id",
+    "contractType": "contract_type",
+    "abiSchema": "abi_schema",
+    "jsonSchema": "json_schema",
+    "isActive": "is_active",
+    "deprecationStatus": "deprecation_status",
+    "deprecationReason": "deprecation_reason",
+    "maxEventsPerMinute": "max_events_per_minute",
+    "eventFilterType": "event_filter_type",
+    "eventFilterList": "event_filter_list",
+    "lastIndexedLedger": "last_indexed_ledger",
+    "lastEventAt": "last_event_at",
+    "pauseReason": "pause_reason",
+    "pausedAt": "paused_at",
+    "resumeAt": "resume_at",
+}
+
+
+def _contract_input(data: dict) -> dict:
+    return {_CONTRACT_INPUT_KEYS.get(key, key): value for key, value in data.items()}
+
+
+def _serializer_error_message(errors) -> str:
+    for field, field_errors in errors.items():
+        detail = (
+            field_errors[0]
+            if isinstance(field_errors, (list, tuple))
+            else field_errors
+        )
+        return f"{field}: {detail}"
+    return "Invalid contract data."
+
+
+def _create_contract(request):
+    """Register a tracked contract owned by the authenticated user."""
+    serializer = TrackedContractSerializer(
+        data=_contract_input(request.data), context={"request": request}
+    )
+    if not serializer.is_valid():
+        return _invalid_argument(_serializer_error_message(serializer.errors))
+    contract = serializer.save(owner=request.user)
+    return Response(_contract_to_sdk(contract), status=status.HTTP_201_CREATED)
+
+
+def _owned_contract_for_write(request, contract_id: str):
+    contract = TrackedContract.objects.filter(contract_id=contract_id).first()
+    if contract is None or (
+        contract.owner_id != request.user.id and not request.user.is_staff
+    ):
+        return None
+    return contract
+
+
+def _update_contract(request, contract_id: str):
+    """Partially update a tracked contract owned by the caller or staff."""
+    contract = _owned_contract_for_write(request, contract_id)
+    if contract is None:
+        return _contract_not_found()
+    if not isinstance(request.data, dict):
+        return _invalid_argument("Request body must be a JSON object.")
+    data = _contract_input(request.data)
+    if "contract_id" in data:
+        return _invalid_argument("contractId cannot be changed.")
+    serializer = TrackedContractSerializer(
+        contract,
+        data=data,
+        partial=True,
+        context={"request": request},
+    )
+    if not serializer.is_valid():
+        return _invalid_argument(_serializer_error_message(serializer.errors))
+    contract = serializer.save()
+    from soroscan.ingest.tasks import alert_downstream_contract_change
+
+    alert_downstream_contract_change.delay(contract.contract_id, "modified")
+    return Response(_contract_to_sdk(contract))
+
+
+def _delete_contract(request, contract_id: str):
+    """Delete a tracked contract owned by the caller or staff."""
+    contract = _owned_contract_for_write(request, contract_id)
+    if contract is None:
+        return _contract_not_found()
+    contract.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 @extend_schema(
     tags=[TAG],
     summary="Get a contract",
     operation_id="v1_contracts_get",
     responses={200: ContractItem, 404: ErrorBody},
 )
-@api_view(["GET"])
-@permission_classes([AllowAny])
+@api_view(["GET", "PATCH", "DELETE"])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def get_contract(request, contract_id: str):
     """
     Retrieve a single tracked contract for the TypeScript SDK.
@@ -575,6 +714,10 @@ def get_contract(request, contract_id: str):
     - 200: Contract metadata and activity summary
     - 404: Contract not found
     """
+    if request.method == "PATCH":
+        return _update_contract(request, contract_id)
+    if request.method == "DELETE":
+        return _delete_contract(request, contract_id)
     try:
         contract = TrackedContract.objects.get(contract_id=contract_id)
     except TrackedContract.DoesNotExist:
@@ -874,8 +1017,11 @@ def _bool_param(raw):
     ],
     responses={200: _page("V1ContractPage", ContractItem), 400: ErrorBody},
 )
-@api_view(["GET"])
-@permission_classes([AllowAny])
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticatedOrReadOnly])
+@throttle_classes(
+    [DynamicEndpointThrottle, APIKeyThrottle, AnonRateThrottle, UserRateThrottle]
+)
 def list_contracts(request):
     """
     List tracked contracts in the cursor-based shape the SDKs expect.
@@ -886,6 +1032,11 @@ def list_contracts(request):
 
     Contracts with no stored type report (and match the filter) ``custom``.
     """
+    if request.method == "POST":
+        if not isinstance(request.data, dict):
+            return _invalid_argument("Request body must be a JSON object.")
+        return _create_contract(request)
+
     try:
         first = _parse_first(request.query_params.get("first"))
     except ValueError as exc:
@@ -894,7 +1045,16 @@ def list_contracts(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    queryset = TrackedContract.objects.all()
+    verification = ContractVerification.objects.filter(contract_id=OuterRef("pk"))
+    queryset = TrackedContract.objects.annotate(
+        _v1_total_events=Count("events"),
+        _v1_verified=Exists(
+            verification.filter(status=ContractVerification.Status.VERIFIED)
+        ),
+        _v1_verified_at=Subquery(
+            verification.order_by("-verified_at").values("verified_at")[:1]
+        ),
+    )
 
     contract_type = request.query_params.get("type")
     if contract_type == "custom":
