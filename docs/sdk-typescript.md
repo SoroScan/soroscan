@@ -81,6 +81,20 @@ do {
 } while (after);
 ```
 
+The `Paginator` helper also tracks backwards navigation: `hasPreviousPage()` returns `true` once you are past the first page, and `reset()` clears the paginator state so the next `nextPage()` call fetches page 1 again.
+
+```typescript
+import { Paginator } from "@soroscan/sdk";
+
+const paginator = new Paginator((params) => client.getEvents(params), { first: 20 });
+await paginator.nextPage();
+console.log(paginator.hasPreviousPage()); // false on page 1
+await paginator.nextPage();
+console.log(paginator.hasPreviousPage()); // true on page 2
+paginator.reset();
+await paginator.nextPage(); // fetches page 1 again
+```
+
 ### Tagged Events (SC-24)
 
 You can submit events classified by up to 4 tags to support efficient event category indexing:

@@ -106,6 +106,8 @@ const result = await client.getEvents({
 | `first` / `last` | `number` | Page size (max 200) |
 | `after` / `before` | `string` | Cursor for pagination |
 
+For page-by-page navigation, wrap a fetch function in `Paginator`: `hasPreviousPage()` returns `true` once you are past the first page, and `reset()` clears the paginator state so the next `nextPage()` call fetches page 1 again. See the full example in `docs/sdk-typescript.md`.
+
 #### `client.getEventsByContracts(params)` (SC-23)
 
 Fetch a single, ledger-ordered page of events across up to ten Soroban contracts.
