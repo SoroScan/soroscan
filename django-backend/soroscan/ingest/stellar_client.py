@@ -328,6 +328,9 @@ class RateLimiter:
                 sleep_time = (1 - self.tokens) / self.rate
                 time.sleep(sleep_time)
                 self.tokens = 0
+                # The slept interval paid for the token just consumed; without
+                # this the next call would refill it a second time (2x rate).
+                self.last_update = time.time()
             else:
                 self.tokens -= 1
 
