@@ -35,6 +35,11 @@ The compiled binary is placed at:
 target/wasm32-unknown-unknown/release/soroscan_core.wasm
 ```
 
+> **Troubleshooting:** On Rust 1.82+, building with `wasm32-unknown-unknown` can fail at deploy or invoke time with
+> `WasmVm InvalidAction`. See the
+> [Soroban troubleshooting guide](../../docs/troubleshooting/guide.md#101-wasmvm-invalidaction-when-deploying-or-invoking-a-contract)
+> for the `wasm32v1-none` fix and target checks.
+
 ### 2. Optimize the WASM binary (recommended)
 
 The `Cargo.toml` release profile already applies size optimizations
@@ -169,6 +174,9 @@ stellar contract invoke \
 ## Related
 
 - [Soroban Contracts README](../README.md) — workspace-level build and test overview
+- [Troubleshooting: `WasmVm InvalidAction`][wasmvm-guide] — wrong WASM target fix
 - [SoroScan Django Backend](../../django-backend/) — ingestion layer and API
 - [Stellar CLI documentation](https://developers.stellar.org/docs/tools/stellar-cli)
 - [Soroban SDK documentation](https://developers.stellar.org/docs/smart-contracts)
+
+[wasmvm-guide]: ../../docs/troubleshooting/guide.md#101-wasmvm-invalidaction-when-deploying-or-invoking-a-contract

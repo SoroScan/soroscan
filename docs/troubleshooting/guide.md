@@ -449,3 +449,67 @@ If API keys or database credentials are leaked:
 
 1. Perform a rolling restart: `kubectl rollout restart deployment/soroscan-backend`.
 1. Scan logs to audit any unauthorized access during the compromise window.
+
+---
+
+## 10. Soroban Smart Contract Troubleshooting
+
+### 10.1 `WasmVm InvalidAction` When Deploying or Invoking a Contract
+
+#### Symptom:
+
+Deploying or invoking a compiled Soroban contract fails with:
+
+```text
+WasmVm InvalidAction
+```
+
+The error does not state which compiler flag or target caused the rejection.
+
+#### Cause:
+
+Starting with Rust 1.82, the `wasm32-unknown-unknown` target emits WebAssembly features that the Soroban VM host
+rejects. Because `soroscan_core` requires Rust 1.85+, building with `--target wasm32-unknown-unknown` produces a
+`.wasm` binary that fails at deploy or invoke time with `WasmVm InvalidAction`.
+
+#### Solution:
+
+1. Install the Soroban-compatible `wasm32v1-none` Rust target:
+
+   ```bash
+   rustup target add wasm32v1-none
+   ```
+
+1. Rebuild the contract from `soroban-contracts/soroscan_core/` using `--target wasm32v1-none`:
+
+   ```bash
+   cargo build --target wasm32v1-none --release
+   ```
+
+1. Deploy (and optionally optimize) the binary written under `target/wasm32v1-none/release/`:
+
+   ```bash
+   # Optional optimization
+   stellar contract optimize \
+     --wasm target/wasm32v1-none/release/soroscan_core.wasm
+
+   # Deploy the wasm32v1-none artifact (or .optimized.wasm)
+   stellar contract deploy \
+     --wasm target/wasm32v1-none/release/soroscan_core.wasm \
+     --source <YOUR_SECRET_KEY_OR_ALIAS> \
+     --network testnet
+   ```
+
+#### How to check which target is in use:
+
+- List installed Rust targets to confirm `wasm32v1-none` is available:
+
+  ```bash
+  rustup target list --installed
+  ```
+
+- Check which artifact directory you are passing to `stellar contract deploy` or `stellar contract optimize`:
+  `target/wasm32-unknown-unknown/release/` indicates the legacy target, while
+  `target/wasm32v1-none/release/` is the Soroban-compatible target.
+- Inspect your build command, CI workflow, or scripts for `--target wasm32-unknown-unknown` and replace it with
+  `--target wasm32v1-none`.
