@@ -75,6 +75,13 @@ The default stack starts:
 
 The `webhook-simulator` service is behind the optional `tools` profile and is not started by the default command.
 
+Compose builds the backend `dev` target. For a production image without compilers or test packages, build the
+`production` target as documented in `docs/deployment/docker-compose.md`:
+
+```bash
+docker build --target production -t soroscan-backend:prod django-backend
+```
+
 ## 1.5 Verify container health
 
 Check container state:
