@@ -65,7 +65,7 @@ cd soroban-contracts/soroscan_core
 cargo test
 
 # 3. Build optimized WASM
-cargo build --target wasm32-unknown-unknown --release
+cargo build --target wasm32v1-none --release
 ```
 
 ### 3. Making Changes
