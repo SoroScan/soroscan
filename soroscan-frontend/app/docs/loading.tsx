@@ -56,7 +56,7 @@ export default function DocsLoading() {
               <div
                 key={i}
                 className="h-4 animate-pulse rounded bg-gray-700/40"
-                style={{ width: `${60 + Math.random() * 40}%` }}
+                style={{ width: `${[92, 68, 84, 60, 76][i]}%` }}
                 aria-hidden="true"
               />
             ))}

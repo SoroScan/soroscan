@@ -79,23 +79,20 @@ def _decode_sc_val(sc_val_obj: stellar_xdr.SCVal, type_hint: str) -> Any:
     function also falls back to ``str()`` for unrecognised types.
     """
     try:
+        # ``scval.from_*`` decodes an SCVal; ``scval.to_*`` builds one.
         if type_hint == "Address":
-            return scval.to_address(sc_val_obj).address
-        if type_hint in ("I128", "U128"):
-            return scval.to_int128(sc_val_obj) if type_hint == "I128" else scval.to_uint128(sc_val_obj)
-        if type_hint in ("I64", "U64"):
-            return scval.to_int64(sc_val_obj) if type_hint == "I64" else scval.to_uint64(sc_val_obj)
-        if type_hint in ("I32", "U32"):
-            return scval.to_int32(sc_val_obj) if type_hint == "I32" else scval.to_uint32(sc_val_obj)
+            return scval.from_address(sc_val_obj).address
+        if type_hint in ("I128", "U128", "I64", "U64", "I32", "U32"):
+            kind = "int" if type_hint.startswith("I") else "uint"
+            return getattr(scval, f"from_{kind}{type_hint[1:]}")(sc_val_obj)
         if type_hint == "String":
-            return scval.to_string(sc_val_obj)
+            return scval.from_string(sc_val_obj).decode("utf-8", errors="replace")
         if type_hint == "Bool":
-            return scval.to_bool(sc_val_obj)
+            return scval.from_bool(sc_val_obj)
         if type_hint == "Bytes":
-            raw = scval.to_bytes(sc_val_obj)
-            return raw.hex() if isinstance(raw, bytes) else str(raw)
+            return scval.from_bytes(sc_val_obj).hex()
         if type_hint == "Symbol":
-            return scval.to_symbol(sc_val_obj)
+            return scval.from_symbol(sc_val_obj)
         if type_hint == "Map":
             native = scval.to_native(sc_val_obj)
             return native if isinstance(native, dict) else str(native)

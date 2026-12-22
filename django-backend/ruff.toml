@@ -1,0 +1,5 @@
+# Pin the lint rule set so upgrading ruff cannot silently add hundreds of new
+# findings. This is ruff's long-standing default selection; widen it on purpose,
+# in its own change, when the codebase is ready.
+[lint]
+select = ["E4", "E7", "E9", "F"]
