@@ -16,7 +16,6 @@ from rest_framework.test import APIClient
 
 from soroscan.ingest.models import ContractMetadata
 from soroscan.ingest.tests.factories import (
-    ContractMetadataFactory,
     TrackedContractFactory,
     UserFactory,
 )
@@ -65,7 +64,7 @@ class TestBulkImportMetadataPermissions:
 
     def test_non_staff_gets_403(self, authenticated_client):
         """Non-staff users should get 403 Forbidden."""
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         data = {"content": json.dumps([])}
         response = authenticated_client.post(url, data, format="json")
 
@@ -73,14 +72,14 @@ class TestBulkImportMetadataPermissions:
 
     def test_unauthenticated_gets_401(self, api_client):
         """Unauthenticated users should get 401 Unauthorized."""
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = api_client.post(url, {})
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_staff_user_can_access(self, authenticated_staff_client):
         """Staff users should be allowed (endpoint exists and processes request)."""
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         data = {"content": json.dumps([])}
         response = authenticated_staff_client.post(url, data, format="json")
 
@@ -134,7 +133,7 @@ class TestBulkImportMetadataCSV:
             "tags": "dex,swap",
         })
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {
@@ -159,7 +158,7 @@ class TestBulkImportMetadataCSV:
 {contract.contract_id},Metadata Name,Test Description,https://docs.example.com,https://github.com/example,team@example.com,tag1,tag2
 """
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": csv_content, "format": "csv"},
@@ -182,18 +181,18 @@ class TestBulkImportMetadataCSV:
 {invalid_contract_id},Invalid Metadata,This contract does not exist,https://docs.example.com,https://github.com/example,team@example.com,tag1
 """
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
-            {"content": csv_content, "format": "csv"},
+            {"content": csv_content, "format": "csv", "on_error": "skip"},
             format="json",
         )
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data["created"] == 1
-        assert response.data["errors"] == 1
-        assert len(response.data.get("error_details", [])) >= 1
-
+        # Unknown contracts are skipped and reported, not treated as errors.
+        assert response.data["skipped_no_contract"] == 1
+        assert response.data["errors"] == 0
 
 @pytest.mark.django_db
 class TestBulkImportMetadataJSON:
@@ -225,7 +224,7 @@ class TestBulkImportMetadataJSON:
             },
         ]
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {
@@ -256,7 +255,7 @@ class TestBulkImportMetadataJSON:
             }
         ])
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": json_content, "format": "json"},
@@ -294,18 +293,18 @@ class TestBulkImportMetadataJSON:
             },
         ])
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
-            {"content": json_content, "format": "json"},
+            {"content": json_content, "format": "json", "on_error": "skip"},
             format="json",
         )
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data["created"] == 1
-        assert response.data["errors"] == 1
-        assert len(response.data.get("error_details", [])) >= 1
-
+        # Unknown contracts are skipped and reported, not treated as errors.
+        assert response.data["skipped_no_contract"] == 1
+        assert response.data["errors"] == 0
 
 @pytest.mark.django_db
 class TestBulkImportMetadataErrors:
@@ -313,7 +312,7 @@ class TestBulkImportMetadataErrors:
 
     def test_unknown_format_returns_400(self, authenticated_staff_client):
         """Unknown format parameter returns 400 Bad Request."""
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": "some data", "format": "unknown_format"},
@@ -321,11 +320,11 @@ class TestBulkImportMetadataErrors:
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "error" in response.data or "detail" in response.data
+        assert "format" in response.data
 
     def test_empty_input_returns_400(self, authenticated_staff_client):
         """Empty content returns 400 Bad Request."""
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": "", "format": "csv"},
@@ -337,7 +336,7 @@ class TestBulkImportMetadataErrors:
     def test_missing_format_returns_400(self, authenticated_staff_client, user):
         """Missing format parameter returns 400 Bad Request."""
         contract = TrackedContractFactory(owner=user)
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": json.dumps([{"contract_id": contract.contract_id}])},
@@ -348,7 +347,7 @@ class TestBulkImportMetadataErrors:
 
     def test_malformed_json_returns_400(self, authenticated_staff_client):
         """Malformed JSON returns 400 Bad Request."""
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": "not valid json {[", "format": "json"},
@@ -364,16 +363,15 @@ class TestBulkImportMetadataErrors:
         # CSV with no contract_id column
         csv_content = "name,description\nMyName,MyDesc\n"
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": csv_content, "format": "csv"},
             format="json",
         )
 
-        assert response.status_code == status.HTTP_200_OK
-        assert response.data["errors"] > 0
-
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "contract_id" in response.data["detail"]
 
 @pytest.mark.django_db
 class TestBulkImportMetadataUpdates:
@@ -398,7 +396,7 @@ class TestBulkImportMetadataUpdates:
             }
         ])
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response1 = authenticated_staff_client.post(
             url,
             {"content": json_data, "format": "json"},
@@ -437,7 +435,7 @@ class TestBulkImportMetadataUpdates:
             }
         ])
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response1 = authenticated_staff_client.post(
             url,
             {"content": json_data_v1, "format": "json"},
@@ -496,7 +494,7 @@ class TestBulkImportMetadataResponseFormat:
             }
         ])
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": json_data, "format": "json"},
@@ -529,18 +527,17 @@ class TestBulkImportMetadataResponseFormat:
             }
         ])
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
-            {"content": json_data, "format": "json"},
+            {"content": json_data, "format": "json", "on_error": "skip"},
             format="json",
         )
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["errors"] == 1
-        assert "error_details" in response.data
-        assert isinstance(response.data["error_details"], list)
-        assert len(response.data["error_details"]) > 0
+        assert response.data["skipped_no_contract"] == 1
+        assert response.data["errors"] == 0
+        assert response.data["created"] == 0
 
     def test_exact_count_assertions_with_multiple_batches(
         self, authenticated_staff_client, user
@@ -563,7 +560,7 @@ class TestBulkImportMetadataResponseFormat:
 
         json_data = json.dumps(rows)
 
-        url = reverse("bulk-import-metadata")
+        url = reverse("contract-bulk-import-metadata")
         response = authenticated_staff_client.post(
             url,
             {"content": json_data, "format": "json"},
