@@ -1,22 +1,55 @@
-import type { Config } from 'jest'
-import nextJest from 'next/jest.js'
+import type { Config } from 'jest';
+import nextJest from 'next/jest.js';
 
 const createJestConfig = nextJest({
-  // Provide the path to your Next.js app to load next.config.js and .env files in your test environment
   dir: './',
-})
+});
 
-// Add any custom config to be passed to Jest
 const config: Config = {
-  coverageProvider: 'v8',
   testEnvironment: 'jsdom',
-  // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+  // Tell Jest how to resolve the @/ path aliases
   moduleNameMapper: {
-    // Handle module aliases (this will be automatically configured for you soon)
     '^@/(.*)$': '<rootDir>/$1',
   },
+  // Playwright E2E specs live in tests/ and must not run under Jest
+  testPathIgnorePatterns: ['/node_modules/', '/.next/', '/tests/', '/test-results/', '/playwright-report/'],
+
+  // Coverage collection - combined exclusions
+  collectCoverageFrom: [
+    'src/**/*.{js,jsx,ts,tsx}',
+    'app/**/*.{js,jsx,ts,tsx}',
+    'components/**/*.{js,jsx,ts,tsx}',
+    'lib/**/*.{ts,tsx}',
+    'context/**/*.{ts,tsx}',
+    'providers/**/*.{ts,tsx}',
+    '!**/*.d.ts',
+    '!**/node_modules/**',
+    '!**/__generated__/**',
+    '!**/gql/**',
+  ],
+
+  coverageDirectory: 'coverage',
+  coverageReporters: ['text', 'text-summary', 'lcov', 'json', 'html'],
+
+};
+
+const resolveJestConfig = createJestConfig(config);
+
+async function jestConfig() {
+  return {
+    ...(await resolveJestConfig()),
+    coverageProvider: 'v8',
+    // Keep Jest at its current 40/30/35/40 baseline; Codecov tracks 70% as a longer-term target.
+    coverageThreshold: {
+      global: {
+        lines: 40,
+        branches: 30,
+        functions: 35,
+        statements: 40,
+      },
+    },
+  };
 }
 
-// createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async
-export default createJestConfig(config)
+export default jestConfig;
