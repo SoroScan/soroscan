@@ -41,7 +41,7 @@ spec:
           serviceAccountName: {{ include "soroscan.serviceAccountName" . }}
           containers:
             - name: pg-backup
-              image: {{ .Values.backup.image }}
+              image: "{{ .Values.backup.image.repository }}:{{ .Values.backup.image.tag | default .Chart.AppVersion }}"
               imagePullPolicy: {{ .Values.backup.pullPolicy }}
               command: ["/scripts/pg_backup.sh"]
               envFrom:

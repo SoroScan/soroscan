@@ -163,7 +163,9 @@ celery:
 backup:
   enabled: false
   schedule: "0 2 * * *"
-  image: soroscan/pg-backup:latest
+  image:
+    repository: soroscan/pg-backup
+    tag: ""
   pullPolicy: IfNotPresent
   backoffLimit: 1
   activeDeadlineSeconds: 3600
