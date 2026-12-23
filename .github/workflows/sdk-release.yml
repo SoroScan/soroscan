@@ -3,7 +3,10 @@
 # Python SDK (issue #133): bump sdk/python/pyproject.toml version, then tag:
 #   git tag sdk-python-v0.2.0 && git push origin sdk-python-v0.2.0
 #
-# TypeScript SDK (issue #1725): bump sdk/typescript/package.json version, then tag:
+# TypeScript SDK (issue #1725): before tagging, bump sdk/typescript/package.json
+# and move the corresponding Unreleased notes into a dated version section in
+# sdk/typescript/CHANGELOG.md. The npm package includes that file. This workflow
+# does not create a GitHub release or generate a separate release description.
 #   git tag sdk-typescript-v0.2.0 && git push origin sdk-typescript-v0.2.0
 # Requires an NPM_TOKEN repository secret (npm automation token with publish
 # rights to the @soroscan scope). Packages are published with npm provenance.
@@ -30,6 +33,7 @@ jobs:
     name: Publish Python SDK
     if: startsWith(github.ref, 'refs/tags/sdk-python-v')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: sdk/python
@@ -79,6 +83,7 @@ jobs:
     name: TypeScript SDK ${{ startsWith(github.ref, 'refs/tags/sdk-typescript-v') && 'publish' || 'dry run' }}
     if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/sdk-typescript-v')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write # npm provenance
@@ -125,7 +130,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
           registry-url: "https://registry.npmjs.org"
           cache: npm
           cache-dependency-path: sdk/typescript/package-lock.json

@@ -7,7 +7,7 @@ Official Python client for the [SoroScan API](https://soroscan.io) - Stellar/Sor
 - **Full API Coverage**: All SoroScan REST endpoints supported
 - **Sync & Async**: Both synchronous and async clients via `httpx`
 - **Type Safe**: 100% type hints with Pydantic v2 models
-- **Python 3.10+**: Modern Python with full type checking support
+- **Python 3.11+**: Modern Python with full type checking support
 - **Production Ready**: Comprehensive error handling and validation
 
 ## Installation
@@ -17,8 +17,6 @@ pip install soroscan-sdk
 ```
 
 ## Quick Start
-
-> See [QUICKSTART.md](QUICKSTART.md) for a step-by-step walkthrough.
 
 ### CLI
 
@@ -82,6 +80,13 @@ contract = client.create_contract(
 # Get contract statistics
 stats = client.get_contract_stats(contract.id)
 print(f"Total events: {stats.total_events}")
+
+# Create a webhook subscription
+webhook = client.create_webhook(
+    contract_id=1,
+    target_url="https://myapp.com/webhook",
+    event_type="transfer"
+)
 
 # Close client when done
 client.close()
@@ -885,7 +890,7 @@ ruff format soroscan/
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.11+
 - httpx >= 0.27.0
 - pydantic >= 2.0.0
 

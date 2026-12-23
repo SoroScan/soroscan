@@ -11,6 +11,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.html import format_html
 import csv
 import json
+import logging
 from datetime import datetime, timedelta
 import requests as http_requests
 
@@ -62,6 +63,8 @@ from .models import (
 )
 from .tasks import backfill_contract_events, dispatch_webhook
 
+logger = logging.getLogger(__name__)
+
 
 class BackfillActionForm(ActionForm):
     from_ledger = forms.IntegerField(min_value=1, required=False, label="From ledger")
@@ -79,7 +82,8 @@ class AdminAuditMixin:
             first = forwarded.split(",", maxsplit=1)[0].strip()
             if first:
                 return first
-        return request.META.get("REMOTE_ADDR") or "0.0.0.0"
+        # "0.0.0.0" here is a placeholder IP value for audit rows, not a bind
+        return request.META.get("REMOTE_ADDR") or "0.0.0.0"  # nosec B104 # audit placeholder IP value, not a socket bind
 
     def _normalize_changes(self, message):
         if isinstance(message, (dict, list)):
@@ -717,6 +721,98 @@ class ContractEventAdmin(AdminAuditMixin, admin.ModelAdmin):
         return HttpResponse(html)
 
 
+@admin.register(ContractInvocation)
+class ContractInvocationAdmin(AdminAuditMixin, admin.ModelAdmin):
+    """
+    Read-only admin interface for contract function invocations.
+
+    ContractInvocation records are append-only history of function calls that
+    generated events. Manual editing, adding, and deletion are disabled.
+    """
+
+    list_display = [
+        "id",
+        "contract_name",
+        "function_name",
+        "caller_short",
+        "ledger_sequence",
+        "created_at",
+        "tx_hash_short",
+    ]
+    list_filter = [
+        "function_name",
+        "contract",
+        "created_at",
+    ]
+    search_fields = [
+        "contract__contract_id",
+        "contract__name",
+        "function_name",
+        "caller",
+        "tx_hash",
+    ]
+    readonly_fields = [
+        "contract",
+        "tx_hash",
+        "caller",
+        "function_name",
+        "parameters",
+        "result",
+        "ledger_sequence",
+        "created_at",
+    ]
+    fieldsets = (
+        ("Invocation Details", {
+            "fields": (
+                "contract",
+                "function_name",
+                "caller",
+                "tx_hash",
+                "ledger_sequence",
+                "created_at",
+            ),
+        }),
+        ("Parameters & Result", {
+            "fields": ("parameters", "result"),
+            "classes": ("collapse",),
+        }),
+    )
+    ordering = ["-created_at"]
+    date_hierarchy = "created_at"
+
+    def get_queryset(self, request):
+        """Optimize queries with select_related to prevent N+1 issues."""
+        queryset = super().get_queryset(request)
+        return queryset.select_related("contract")
+
+    def has_add_permission(self, request):
+        """Disable creating invocations via admin - append-only history."""
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        """Make invocation view read-only."""
+        return True  # Allow viewing, but all fields readonly
+
+    def has_delete_permission(self, request, obj=None):
+        """Prevent deletion of invocation history."""
+        return False
+
+    @admin.display(description="Contract")
+    def contract_name(self, obj):
+        """Display contract name."""
+        return obj.contract.name
+
+    @admin.display(description="Caller")
+    def caller_short(self, obj):
+        """Display shortened caller address."""
+        return f"{obj.caller[:8]}...{obj.caller[-4:]}"
+
+    @admin.display(description="TX Hash")
+    def tx_hash_short(self, obj):
+        """Display shortened transaction hash."""
+        return f"{obj.tx_hash[:8]}...{obj.tx_hash[-4:]}"
+
+
 @admin.register(WebhookSubscription)
 class WebhookSubscriptionAdmin(AdminAuditMixin, admin.ModelAdmin):
     """Admin interface for webhook subscriptions with delivery status display."""
@@ -1048,12 +1144,25 @@ class WebhookDeadLetterAdmin(AdminAuditMixin, admin.ModelAdmin):
         from soroscan.ingest.tasks import replay_dead_letter
 
         queued = 0
+        failed = 0
         for dlq_entry in queryset.filter(resolved=False).select_related("subscription", "event"):
             if dlq_entry.event is None:
                 continue
-            replay_dead_letter.delay(dlq_entry.id)
-            queued += 1
-        self.message_user(request, f"Queued {queued} dead-letter replays.")
+            try:
+                replay_dead_letter.delay(dlq_entry.id)
+                queued += 1
+            except Exception:
+                failed += 1
+                logger.warning(
+                    "Failed to queue replay for dead-letter entry %s",
+                    dlq_entry.id,
+                    exc_info=True,
+                    extra={"dead_letter_id": dlq_entry.id},
+                )
+        message = f"Queued {queued} dead-letter replays."
+        if failed:
+            message += f" Failed to queue {failed}."
+        self.message_user(request, message)
 
     @admin.action(description="Mark selected entries as resolved")
     def mark_resolved(self, request, queryset):

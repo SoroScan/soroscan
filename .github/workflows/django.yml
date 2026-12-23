@@ -22,11 +22,23 @@ on:
     paths:
       - 'django-backend/**'
       - '.github/workflows/django.yml'
+      - 'scripts/check_env_example.py'
+      - 'scripts/env_example_allowlist.txt'
   pull_request:
     branches: [main, dev]
     paths:
       - 'django-backend/**'
       - '.github/workflows/django.yml'
+      - 'scripts/check_env_example.py'
+      - 'scripts/env_example_allowlist.txt'
+
+# Superseded PR runs are cancelled; branch pushes on main/dev are allowed to finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -75,6 +87,24 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-export.txt
 
+      # Issue #2111 — run Django's deployment checks with production-like
+      # settings (DEBUG off, long test-only SECRET_KEY, explicit host).
+      # No real secrets are used; SECRET_KEY is a throwaway CI value.
+      - name: Django deployment checks
+        working-directory: ./django-backend
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_soroscan
+          REDIS_URL: redis://localhost:6379/0
+          SECRET_KEY: ci-only-deployment-check-key-0123456789abcdefghijklmnopqrstuvwxyz0123456789
+          DEBUG: 'False'
+          ALLOWED_HOSTS: ci.soroscan.example
+          SOROBAN_RPC_URL: [https://soroban-testnet.stellar.org](https://soroban-testnet.stellar.org)
+          STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
+          SOROSCAN_CONTRACT_ID: CCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          LOG_FORMAT: ""
+          SENTRY_DSN: ""
+        run: python manage.py check --deploy --fail-level WARNING
+
       - name: Check for missing Django migrations
         working-directory: ./django-backend
         env:
@@ -85,7 +115,7 @@ jobs:
           DEBUG: 'False'
           DJANGO_SETTINGS_MODULE: soroscan.settings_test
           CELERY_TASK_ALWAYS_EAGER: 'True'
-          SOROBAN_RPC_URL: https://soroban-testnet.stellar.org
+          SOROBAN_RPC_URL: [https://soroban-testnet.stellar.org](https://soroban-testnet.stellar.org)
           STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
           SOROSCAN_CONTRACT_ID: CCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           WEBHOOK_DELIVERY_RETENTION_DAYS: "30"
@@ -103,25 +133,51 @@ jobs:
           DEBUG: 'False'
           DJANGO_SETTINGS_MODULE: soroscan.settings_test
           CELERY_TASK_ALWAYS_EAGER: 'True'
-          SOROBAN_RPC_URL: https://soroban-testnet.stellar.org
+          SOROBAN_RPC_URL: [https://soroban-testnet.stellar.org](https://soroban-testnet.stellar.org)
           STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
           SOROSCAN_CONTRACT_ID: CCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           WEBHOOK_DELIVERY_RETENTION_DAYS: "30"
           LOG_FORMAT: ""
           SENTRY_DSN: ""
         # Single canonical coverage threshold (see header comment). Issue #1678.
+        # Issue #2218: run parallelisable tests with pytest-xdist, then run any
+        # tests marked `serial` sequentially while appending coverage data.
         run: |
-          python -m pytest \
+          python -m pytest -n 4 -m "not serial" \
             --cov=soroscan \
-            --cov-report=xml \
-            --cov-report=term-missing \
-            --cov-report=html \
-            --cov-report=json \
-            --cov-fail-under=80
+            --cov-report= \
+            --cov-fail-under=0
+
+          serial_rc=0
+          python -m pytest -n 0 -m serial \
+            --cov=soroscan \
+            --cov-append \
+            --cov-report= \
+            --cov-fail-under=0 || serial_rc=$?
+          if [ "$serial_rc" -ne 0 ] && [ "$serial_rc" -ne 5 ]; then
+            exit "$serial_rc"
+          fi
+
+          python -m coverage xml
+          python -m coverage html
+          python -m coverage json
+          python -m coverage report --fail-under=80
 
       - name: Lint with ruff
         working-directory: ./django-backend
         run: python -m ruff check .
+
+      # Issue #2110 — Bandit static security scan. Version is pinned via
+      # django-backend/requirements-security.txt; -ll reports medium severity
+      # and above. -x matches fnmatch/substring against the full file path
+      # (no `**` support), so tests/ and migrations/ are excluded with
+      # separator-agnostic globs for both Linux CI and local Windows runs.
+      - name: Install Bandit (pinned)
+        working-directory: ./django-backend
+        run: python -m pip install -r requirements-security.txt
+
+      - name: Bandit security scan
+        run: bandit -r django-backend/soroscan -x "*tests/*,*tests\*,*migrations/*,*migrations\*" -ll
 
       - name: Upload HTML coverage report as artifact
         if: always()
@@ -140,6 +196,20 @@ jobs:
           flags: backend
           name: backend-coverage
           fail_ci_if_error: false
+
+  env-example-sync:
+    # Issue #2163: fail when settings.py reads an environment variable that
+    # .env.example does not document (active NAME= or commented # NAME= entry).
+    # The allow-list is scripts/env_example_allowlist.txt.
+    name: settings.py / .env.example sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Embedded self-test for the env-example checker
+        run: python3 scripts/check_env_example.py --self-test
+      - name: Check .env.example covers settings.py reads
+        run: python3 scripts/check_env_example.py
 
   migration-rollbacks:
     name: Migration rollback tests
@@ -196,4 +266,4 @@ jobs:
           DEBUG: 'False'
           DJANGO_SETTINGS_MODULE: soroscan.settings_test
           CELERY_TASK_ALWAYS_EAGER: 'True'
-        run: python -m pytest -m migration -v
+        run: python -m pytest -n 0 -m migration -v

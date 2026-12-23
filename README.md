@@ -197,11 +197,11 @@ celery -A soroscan beat --loglevel=info
 
 ```bash
 cd soroban-contracts/soroscan_core
-cargo build --target wasm32-unknown-unknown --release
+cargo build --target wasm32v1-none --release
 
 # Deploy to testnet
 soroban contract deploy \
-  --wasm target/wasm32-unknown-unknown/release/soroscan_core.wasm \
+  --wasm target/wasm32v1-none/release/soroscan_core.wasm \
   --network testnet
 
 # Update SOROSCAN_CONTRACT_ID in django-backend/.env
@@ -300,10 +300,10 @@ kubectl apply -f k8s/
 
 For complete production deployment and operations guidance, see the `docs/deployment` section:
 
-- Local Docker Compose: [docs/deployment/docker-compose](docs/deployment/docker-compose)
-- Kubernetes (Helm + Terraform): [docs/deployment/kubernetes](docs/deployment/kubernetes)
-- AWS EKS example: [docs/deployment/aws](docs/deployment/aws)
-- Monitoring, backups, runbooks and troubleshooting: [docs/deployment/monitoring](docs/deployment/monitoring)
+- Local Docker Compose: [docs/deployment/docker-compose](docs/deployment/docker-compose/README.md)
+- Kubernetes (Helm + Terraform): [docs/deployment/kubernetes](docs/deployment/kubernetes/README.md)
+- AWS EKS example: [docs/deployment/aws](docs/deployment/aws/README.md)
+- Monitoring, backups, runbooks and troubleshooting: [docs/deployment/monitoring](docs/deployment/monitoring/README.md)
 
 
 # Verify deployment
