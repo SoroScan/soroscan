@@ -40,7 +40,9 @@ helm template soroscan ./helm-chart \
 
 `helm lint`, `helm template`, and installs validate values against
 [`helm-chart/values.schema.json`](../../../helm-chart/values.schema.json), so
-type errors and missing required values fail before resources are rendered.
+type errors and missing required values fail before resources are rendered. See
+the [chart README](../../../helm-chart/README.md) for the full values table and
+install examples.
 
 ## Common overrides
 
