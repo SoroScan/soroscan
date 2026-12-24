@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -120,6 +120,20 @@ TransactionItem = inline_serializer(
         "resultXdr": serializers.CharField(),
         "metaXdr": serializers.CharField(),
         "contractIds": serializers.ListField(child=serializers.CharField()),
+    },
+)
+LedgerItem = inline_serializer(
+    name="V1Ledger",
+    fields={
+        "sequence": serializers.IntegerField(),
+        "hash": serializers.CharField(),
+        "closedAt": serializers.DateTimeField(allow_null=True),
+        "eventCount": serializers.IntegerField(),
+        "transactionCount": serializers.IntegerField(),
+        "operationCount": serializers.IntegerField(),
+        "totalFees": serializers.CharField(),
+        "baseFee": serializers.IntegerField(),
+        "baseReserve": serializers.IntegerField(),
     },
 )
 
@@ -1388,6 +1402,116 @@ def get_transaction(request, tx_hash: str):
             "resultXdr": "",
             "metaXdr": "",
             "contractIds": contract_ids,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Ledgers
+# ---------------------------------------------------------------------------
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="List ledgers",
+    parameters=[
+        _FIRST,
+        _AFTER,
+        _BEFORE,
+        OpenApiParameter("fromLedger", int, description="Minimum ledger sequence."),
+        OpenApiParameter("toLedger", int, description="Maximum ledger sequence."),
+    ],
+    responses={200: _page("V1LedgerPage", LedgerItem), 400: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def list_ledgers(request):
+    """
+    List ledgers derived from distinct indexed contract events.
+
+    Ledgers are newest first. Results include the latest event timestamp as
+    ``closedAt``, the indexed event count, and the distinct transaction count.
+    Stellar-only ledger fields unavailable in SoroScan use neutral defaults.
+    """
+    try:
+        first = _parse_first(request.query_params.get("first"))
+    except ValueError as exc:
+        return _invalid_argument(str(exc))
+
+    def parse_sequence(name, raw):
+        if raw is None:
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be a valid integer.")
+        if value < 0:
+            raise ValueError(f"{name} must be a valid integer.")
+        return value
+
+    try:
+        from_ledger = parse_sequence("fromLedger", request.query_params.get("fromLedger"))
+        to_ledger = parse_sequence("toLedger", request.query_params.get("toLedger"))
+        after = parse_sequence("after", request.query_params.get("after"))
+        before = parse_sequence("before", request.query_params.get("before"))
+    except ValueError as exc:
+        return _invalid_argument(str(exc))
+    if from_ledger is not None and to_ledger is not None and from_ledger > to_ledger:
+        return _invalid_argument("fromLedger must be less than or equal to toLedger.")
+
+    events = ContractEvent.objects.all()
+    if from_ledger is not None:
+        events = events.filter(ledger__gte=from_ledger)
+    if to_ledger is not None:
+        events = events.filter(ledger__lte=to_ledger)
+    if after is not None:
+        events = events.filter(ledger__lt=after)
+    if before is not None:
+        events = events.filter(ledger__gt=before)
+
+    ledgers = (
+        events.values("ledger")
+        .annotate(
+            eventCount=Count("id"),
+            closedAt=Max("timestamp"),
+            transactionCount=Count("tx_hash", distinct=True),
+        )
+        .order_by("-ledger")
+    )
+    total_count = ledgers.count()
+    page_rows = list(ledgers[: first + 1])
+    has_next_page = len(page_rows) > first
+    page_rows = page_rows[:first]
+
+    items = [
+        {
+            "sequence": row["ledger"],
+            "hash": "",
+            "closedAt": _isoformat(row["closedAt"]),
+            "eventCount": row["eventCount"],
+            "transactionCount": row["transactionCount"],
+            "operationCount": 0,
+            "totalFees": "",
+            "baseFee": 0,
+            "baseReserve": 0,
+        }
+        for row in page_rows
+    ]
+    if after is not None or before is not None:
+        has_previous_page = bool(items)
+    else:
+        has_previous_page = False
+
+    return Response(
+        {
+            "items": items,
+            "pageInfo": {
+                "hasNextPage": has_next_page,
+                "hasPreviousPage": has_previous_page,
+                "startCursor": str(items[0]["sequence"]) if items else None,
+                "endCursor": str(items[-1]["sequence"]) if items else None,
+            },
+            "totalCount": total_count,
         }
     )
 

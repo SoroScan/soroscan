@@ -129,6 +129,7 @@ const mockLedger: Ledger = {
   sequence: 123456,
   hash: "ledgerhash",
   closedAt: "2024-01-01T00:00:00Z",
+  eventCount: 84,
   transactionCount: 42,
   operationCount: 100,
   totalFees: "10000",
@@ -371,8 +372,15 @@ describe("getLedgers()", () => {
       totalCount: 1,
     };
     mockFetch(fixture);
-    const result = await makeClient().getLedgers({ first: 5 });
+    const result = await makeClient().getLedgers({
+      first: 5,
+      fromLedger: 100,
+      toLedger: 200,
+    });
     expect(result.items[0]?.sequence).toBe(123456);
+    const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+    expect(url).toContain("fromLedger=100");
+    expect(url).toContain("toLedger=200");
   });
 });
 
