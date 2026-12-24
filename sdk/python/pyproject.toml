@@ -42,6 +42,7 @@ dev = [
 ]
 
 [project.urls]
+Changelog = "https://github.com/SoroScan/soroscan/blob/dev/sdk/python/CHANGELOG.md"
 Homepage = "https://github.com/SoroScan/soroscan"
 Repository = "https://github.com/SoroScan/soroscan"
 
