@@ -276,6 +276,7 @@ export interface Ledger {
   sequence: number;
   hash: string;
   closedAt: ISODateString;
+  eventCount: number;
   transactionCount: number;
   operationCount: number;
   totalFees: string;
@@ -336,6 +337,8 @@ export interface GetLedgersParams {
   before?: string;
   first?: number;
   last?: number;
+  fromLedger?: number;
+  toLedger?: number;
 }
 
 export type GetLedgersResponse = PaginatedResponse<Ledger>;
