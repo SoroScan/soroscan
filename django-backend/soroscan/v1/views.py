@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 
-from django.db.models import Q
+from django.db.models import Max, Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -120,6 +120,20 @@ TransactionItem = inline_serializer(
         "resultXdr": serializers.CharField(),
         "metaXdr": serializers.CharField(),
         "contractIds": serializers.ListField(child=serializers.CharField()),
+    },
+)
+LedgerItem = inline_serializer(
+    name="V1Ledger",
+    fields={
+        "sequence": serializers.IntegerField(),
+        "hash": serializers.CharField(),
+        "closedAt": serializers.DateTimeField(allow_null=True),
+        "eventCount": serializers.IntegerField(),
+        "transactionCount": serializers.IntegerField(),
+        "operationCount": serializers.IntegerField(),
+        "totalFees": serializers.CharField(),
+        "baseFee": serializers.IntegerField(),
+        "baseReserve": serializers.IntegerField(),
     },
 )
 
@@ -1388,6 +1402,66 @@ def get_transaction(request, tx_hash: str):
             "resultXdr": "",
             "metaXdr": "",
             "contractIds": contract_ids,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Ledgers
+# ---------------------------------------------------------------------------
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get a ledger",
+    parameters=[OpenApiParameter("sequence", str, OpenApiParameter.PATH)],
+    responses={200: LedgerItem, 404: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def get_ledger(request, sequence: str):
+    """
+    Return an indexed ledger summary for the TypeScript SDK.
+
+    Stellar ledger metadata unavailable from indexed contract events is
+    represented by neutral defaults. ``closedAt`` uses the latest event
+    timestamp for the ledger, ``eventCount`` counts indexed event rows, and
+    ``transactionCount`` counts distinct transaction hashes.
+    """
+    try:
+        ledger_sequence = int(sequence)
+    except (TypeError, ValueError):
+        return Response(
+            {"code": "NOT_FOUND", "message": "Ledger not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if ledger_sequence < 0:
+        return Response(
+            {"code": "NOT_FOUND", "message": "Ledger not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    events = ContractEvent.objects.filter(ledger=ledger_sequence)
+    event_count = events.count()
+    if event_count == 0:
+        return Response(
+            {"code": "NOT_FOUND", "message": "Ledger not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    closed_at = events.aggregate(latest=Max("timestamp"))["latest"]
+    transaction_count = events.values("tx_hash").distinct().count()
+    return Response(
+        {
+            "sequence": ledger_sequence,
+            "hash": "",
+            "closedAt": _isoformat(closed_at),
+            "eventCount": event_count,
+            "transactionCount": transaction_count,
+            "operationCount": 0,
+            "totalFees": "",
+            "baseFee": 0,
+            "baseReserve": 0,
         }
     )
 

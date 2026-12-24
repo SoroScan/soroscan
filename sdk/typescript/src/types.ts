@@ -276,6 +276,7 @@ export interface Ledger {
   sequence: number;
   hash: string;
   closedAt: ISODateString;
+  eventCount: number;
   transactionCount: number;
   operationCount: number;
   totalFees: string;
