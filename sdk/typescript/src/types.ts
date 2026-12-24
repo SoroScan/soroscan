@@ -254,10 +254,13 @@ export interface Transaction {
   resultXdr: string;
   metaXdr: string;
   contractIds: ContractId[];
+  /** Number of indexed events in the transaction (list endpoint). */
+  eventCount?: number;
 }
 
 export interface GetTransactionsParams {
   contractId?: ContractId;
+  ledger?: number;
   account?: StellarAddress;
   status?: TransactionStatus;
   after?: string;

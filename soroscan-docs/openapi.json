@@ -75,7 +75,21 @@ paths:
   /api/contracts/status/:
     get:
       operationId: api_contracts_status_retrieve
-      description: Return aggregate contract and event indexing snapshot statistics.
+      summary: Get system-wide contract indexing statistics
+      description: |-
+        Return system-wide indexing statistics for this SoroScan deployment.
+
+        This endpoint aggregates `TrackedContract` and `ContractEvent` rows across
+        the whole deployment. It returns `total_contracts`, `active_contracts`,
+        `paused_contracts` (tracked contracts with `is_active=False`),
+        `total_events_indexed`, `last_event_timestamp`, and `events_per_minute`
+        (events indexed in the last 60 seconds). It does not read on-chain state.
+
+        For the on-chain pause state, admin address, and total on-chain event
+        count, use `GET /v1/contract-status` instead. That authenticated endpoint
+        returns `paused`, `admin`, and `totalEvents` from the Soroban contract; see
+        the [Public API overview](../api-overview.md#on-chain-contract-status). This
+        `/api/contracts/status/` route is not the on-chain status endpoint.
       tags:
       - api
       security:
@@ -87,7 +101,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContractStatusResponse'
-          description: ''
+              example:
+                total_contracts: 2
+                active_contracts: 1
+                paused_contracts: 1
+                total_events_indexed: 3
+                last_event_timestamp: '2026-12-24T13:03:55.665552Z'
+                events_per_minute: 2
+          description: System-wide contract and event indexing statistics.
   /api/ingest/admin/ingest-errors/:
     get:
       operationId: api_ingest_admin_ingest_errors_retrieve
@@ -404,8 +425,9 @@ paths:
   /api/ingest/contracts/{contract_id}/deployments/:
     get:
       operationId: api_ingest_contracts_deployments_retrieve
+      summary: Get contract deployment and ABI version history
       description: |-
-        GET /api/contracts/<contract_id>/deployments/
+        GET /api/ingest/contracts/<contract_id>/deployments/
         Returns the full deployment history and ABI versions for a contract.
         Includes compatibility warnings for breaking ABI changes.
       parameters:
@@ -1151,10 +1173,12 @@ paths:
   /api/ingest/invocations/:
     get:
       operationId: api_ingest_invocations_list
+      summary: List contract invocations
       description: |-
-        List invocations with optional filters.
+        List contract invocations with optional filters.
 
         Query params:
+
         - caller: Filter by caller address
         - function_name: Filter by function name
         - since: ISO timestamp for start of range
@@ -1187,12 +1211,14 @@ paths:
   /api/ingest/invocations/{id}/:
     get:
       operationId: api_ingest_invocations_retrieve
+      summary: Retrieve a contract invocation
       description: |-
-        ViewSet for querying contract invocations.
+        Retrieve one contract invocation by ID.
 
         Endpoints:
-        - GET /api/contracts/{contract_id}/invocations/ - List invocations
-        - GET /api/invocations/{id}/ - Get invocation details
+
+        - GET /api/ingest/invocations/ - List invocations
+        - GET /api/ingest/invocations/{id}/ - Get invocation details
       parameters:
       - in: path
         name: id
@@ -2322,21 +2348,28 @@ components:
       - unique_event_types
     ContractStatusResponse:
       type: object
+      description: System-wide SoroScan indexing statistics.
       properties:
         total_contracts:
           type: integer
+          description: Total number of tracked contracts.
         active_contracts:
           type: integer
+          description: Tracked contracts with indexing enabled (`is_active=True`).
         paused_contracts:
           type: integer
+          description: Tracked contracts with indexing disabled (`is_active=False`), not on-chain pause state.
         total_events_indexed:
           type: integer
+          description: Total number of indexed contract events.
         last_event_timestamp:
           type: string
           format: date-time
           nullable: true
+          description: Timestamp of the most recently indexed event, or null when no events exist.
         events_per_minute:
           type: integer
+          description: Number of events indexed in the last 60 seconds.
       required:
       - active_contracts
       - events_per_minute

@@ -36,7 +36,7 @@ import { SoroScanClient } from "@soroscan/sdk";
 
 const client = new SoroScanClient({ baseUrl: "https://api.soroscan.io", apiKey: "your-api-key" });
 
-const webhook = await client.subscribeWebhook({
+const webhook = await client.createWebhook({
   url: "https://myapp.com/api/webhooks/soroscan",
   triggers: ["event.created"],
   contractId: "CCAAA...",

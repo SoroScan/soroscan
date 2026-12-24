@@ -251,9 +251,9 @@ All criteria from the specification are met:
 
 ## Support
 
-- GitHub: <https://github.com/soroscan/soroscan>
-- Issues: <https://github.com/soroscan/soroscan/issues>
-- Email: <team@soroscan.io>
+- GitHub: [github.com/soroscan/soroscan](https://github.com/soroscan/soroscan)
+- Issues: [github.com/soroscan/soroscan/issues](https://github.com/soroscan/soroscan/issues)
+- Email: [team@soroscan.io](mailto:team@soroscan.io)
 
 ## License
 
