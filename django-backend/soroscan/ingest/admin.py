@@ -30,6 +30,7 @@ from .models import (
     ContractDeployment,
     ContractEvent,
     ContractHealthCheck,
+    ContractInvocation,
     ContractSnapshot,
     DependencyImpactAssessment,
     ContractMetadata,

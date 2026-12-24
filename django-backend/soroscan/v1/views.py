@@ -7,8 +7,9 @@ These endpoints return the cursor-based pagination shape expected by
 from __future__ import annotations
 
 import logging
+import re
 
-from django.db.models import Q
+from django.db.models import Max, Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -19,6 +20,7 @@ from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from soroscan.ingest.models import (
     ContractEvent,
+    ContractInvocation,
     ContractVerification,
     TrackedContract,
     WebhookDeadLetter,
@@ -120,6 +122,20 @@ TransactionItem = inline_serializer(
         "contractIds": serializers.ListField(child=serializers.CharField()),
     },
 )
+LedgerItem = inline_serializer(
+    name="V1Ledger",
+    fields={
+        "sequence": serializers.IntegerField(),
+        "hash": serializers.CharField(),
+        "closedAt": serializers.DateTimeField(allow_null=True),
+        "eventCount": serializers.IntegerField(),
+        "transactionCount": serializers.IntegerField(),
+        "operationCount": serializers.IntegerField(),
+        "totalFees": serializers.CharField(),
+        "baseFee": serializers.IntegerField(),
+        "baseReserve": serializers.IntegerField(),
+    },
+)
 
 
 def _page(name, item):
@@ -183,6 +199,23 @@ def _contract_to_sdk(contract: TrackedContract) -> dict:
         "sourceCode": None,
         "label": contract.name,
     }
+
+
+_ACCOUNT_ADDRESS_RE = re.compile(r"^G[A-Z2-7]{55}$")
+AccountItem = inline_serializer(
+    name="V1Account",
+    fields={
+        "id": serializers.CharField(),
+        "sequence": serializers.CharField(),
+        "balances": serializers.ListField(child=serializers.DictField()),
+        "subentryCount": serializers.IntegerField(),
+        "inflationDest": serializers.CharField(allow_null=True),
+        "homeDomain": serializers.CharField(allow_null=True),
+        "lastModifiedLedger": serializers.IntegerField(),
+        "lastModifiedAt": serializers.DateTimeField(),
+        "contractInteractions": serializers.IntegerField(),
+    },
+)
 
 
 MAX_PAGE_SIZE = 200
@@ -580,6 +613,115 @@ def get_contract(request, contract_id: str):
     except TrackedContract.DoesNotExist:
         return _contract_not_found()
     return Response(_contract_to_sdk(contract))
+
+
+def _contains_address(value, account_id: str) -> bool:
+    """Return whether a JSON-like event payload contains the account address."""
+    if isinstance(value, str):
+        return value == account_id
+    if isinstance(value, dict):
+        return any(_contains_address(item, account_id) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_address(item, account_id) for item in value)
+    return False
+
+
+def _account_to_sdk(account_id: str) -> dict | None:
+    """Build an account summary entirely from indexed events and invocations.
+
+    An account is considered present when its G-address is the caller/source
+    of a ContractInvocation or occurs as a value in an event payload
+    (including decoded_payload). Event count is the number of matching event
+    rows; contractInteractions is the number of distinct contracts in those
+    matches plus source invocations. The first/last seen ledger and most
+    recent activity time are derived from matching event ledgers/timestamps
+    and invocation ledgers/created times.
+    """
+    source_invocations = list(
+        ContractInvocation.objects.filter(caller=account_id).select_related("contract")
+    )
+    source_tx_hashes = {invocation.tx_hash for invocation in source_invocations}
+
+    matching_events = []
+    events = ContractEvent.objects.select_related("contract", "invocation").all()
+    for event in events.iterator():
+        is_source = (
+            event.invocation is not None and event.invocation.caller == account_id
+        ) or event.tx_hash in source_tx_hashes
+        is_in_payload = _contains_address(event.payload, account_id) or _contains_address(
+            event.decoded_payload, account_id
+        )
+        if is_source or is_in_payload:
+            matching_events.append(event)
+
+    if not matching_events and not source_invocations:
+        return None
+
+    ledgers = [event.ledger for event in matching_events]
+    ledgers.extend(invocation.ledger_sequence for invocation in source_invocations)
+    timestamps = [event.timestamp for event in matching_events]
+    timestamps.extend(
+        invocation.created_at
+        for invocation in source_invocations
+        if not matching_events
+    )
+
+    contract_ids = {event.contract.contract_id for event in matching_events}
+    contract_ids.update(
+        invocation.contract.contract_id for invocation in source_invocations
+    )
+    last_timestamp = max(timestamps) if timestamps else None
+
+    return {
+        "id": account_id,
+        "sequence": "",
+        "balances": [],
+        "subentryCount": 0,
+        "inflationDest": None,
+        "homeDomain": None,
+        "lastModifiedLedger": max(ledgers),
+        "lastModifiedAt": _isoformat(last_timestamp),
+        "contractInteractions": len(contract_ids),
+    }
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get an account",
+    operation_id="v1_accounts_get",
+    responses={200: AccountItem, 400: ErrorBody, 404: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def get_account(request, account_id: str):
+    """
+    Retrieve an account summary derived from indexed SoroScan data.
+
+    The account is considered present when it is a ContractInvocation caller
+    (source) or occurs as a value in an event payload or decoded payload.
+    ``lastModifiedLedger`` is the greatest matching ledger,
+    ``lastModifiedAt`` is the most recent matching event timestamp,
+    ``contractInteractions`` is the number of distinct contracts involved,
+    and account balance/sequence fields unavailable in SoroScan are neutral
+    defaults. A matching invocation with no event is still an indexed account
+    activity record.
+
+    - 200: Account summary
+    - 400: ``INVALID_ACCOUNT`` for an address not in ``G...`` 56-character format
+    - 404: Account not found in indexed events or invocations
+    """
+    if not _ACCOUNT_ADDRESS_RE.fullmatch(account_id):
+        return Response(
+            {"code": "INVALID_ACCOUNT", "message": "Invalid Stellar account ID"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    account = _account_to_sdk(account_id)
+    if account is None:
+        return Response(
+            {"code": "NOT_FOUND", "message": "Account not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return Response(account)
 
 
 def _health_to_sdk(health: dict) -> dict:
@@ -1260,6 +1402,66 @@ def get_transaction(request, tx_hash: str):
             "resultXdr": "",
             "metaXdr": "",
             "contractIds": contract_ids,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Ledgers
+# ---------------------------------------------------------------------------
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="Get a ledger",
+    parameters=[OpenApiParameter("sequence", str, OpenApiParameter.PATH)],
+    responses={200: LedgerItem, 404: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def get_ledger(request, sequence: str):
+    """
+    Return an indexed ledger summary for the TypeScript SDK.
+
+    Stellar ledger metadata unavailable from indexed contract events is
+    represented by neutral defaults. ``closedAt`` uses the latest event
+    timestamp for the ledger, ``eventCount`` counts indexed event rows, and
+    ``transactionCount`` counts distinct transaction hashes.
+    """
+    try:
+        ledger_sequence = int(sequence)
+    except (TypeError, ValueError):
+        return Response(
+            {"code": "NOT_FOUND", "message": "Ledger not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if ledger_sequence < 0:
+        return Response(
+            {"code": "NOT_FOUND", "message": "Ledger not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    events = ContractEvent.objects.filter(ledger=ledger_sequence)
+    event_count = events.count()
+    if event_count == 0:
+        return Response(
+            {"code": "NOT_FOUND", "message": "Ledger not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    closed_at = events.aggregate(latest=Max("timestamp"))["latest"]
+    transaction_count = events.values("tx_hash").distinct().count()
+    return Response(
+        {
+            "sequence": ledger_sequence,
+            "hash": "",
+            "closedAt": _isoformat(closed_at),
+            "eventCount": event_count,
+            "transactionCount": transaction_count,
+            "operationCount": 0,
+            "totalFees": "",
+            "baseFee": 0,
+            "baseReserve": 0,
         }
     )
 

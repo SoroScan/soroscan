@@ -129,6 +129,7 @@ const mockLedger: Ledger = {
   sequence: 123456,
   hash: "ledgerhash",
   closedAt: "2024-01-01T00:00:00Z",
+  eventCount: 84,
   transactionCount: 42,
   operationCount: 100,
   totalFees: "10000",
