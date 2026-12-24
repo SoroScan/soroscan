@@ -117,6 +117,7 @@ cargo test
 - **TypeScript/React**: Next.js conventions with Tailwind CSS for styling.
 - **Rust**: Standard `cargo fmt` and `clippy` for contracts.
 
+
 ### Version Control
 
 - Do not commit `.env` files or local build artifacts.
