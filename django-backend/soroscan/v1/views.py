@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 
-from django.db.models import Q
+from django.db.models import Count, Min, Q
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -120,6 +120,7 @@ TransactionItem = inline_serializer(
         "resultXdr": serializers.CharField(),
         "metaXdr": serializers.CharField(),
         "contractIds": serializers.ListField(child=serializers.CharField()),
+        "eventCount": serializers.IntegerField(required=False),
     },
 )
 
@@ -1343,6 +1344,202 @@ def webhook_test(request, webhook_id: str):
 # ---------------------------------------------------------------------------
 # Transactions
 # ---------------------------------------------------------------------------
+
+
+def _parse_transaction_cursor_values(after, before) -> dict[str, tuple[int, str]]:
+    """Parse ``ledger-tx_hash`` cursors for the transaction list endpoint."""
+    cursor_values: dict[str, tuple[int, str]] = {}
+    for cursor_name, cursor in (("after", after), ("before", before)):
+        if cursor is None:
+            continue
+        try:
+            ledger_text, tx_hash = cursor.split("-", 1)
+            ledger = int(ledger_text)
+        except (ValueError, TypeError, AttributeError):
+            raise _InvalidCursor(cursor_name)
+        if ledger < 0 or not tx_hash:
+            raise _InvalidCursor(cursor_name)
+        cursor_values[cursor_name] = (ledger, tx_hash)
+    return cursor_values
+
+
+def _parse_ledger(raw):
+    try:
+        ledger = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError("ledger must be a valid integer.")
+    if ledger < 0:
+        raise ValueError("ledger must be a non-negative integer.")
+    return ledger
+
+
+def _transaction_contracts_by_hash(tx_hashes):
+    """Return contract IDs and event counts for transaction hashes in one query."""
+    contracts: dict[str, list[str]] = {tx_hash: [] for tx_hash in tx_hashes}
+    counts: dict[str, int] = {tx_hash: 0 for tx_hash in tx_hashes}
+    if not tx_hashes:
+        return contracts, counts
+    rows = (
+        ContractEvent.objects.filter(tx_hash__in=tx_hashes)
+        .order_by("ledger", "event_index", "id")
+        .values_list("tx_hash", "contract__contract_id")
+    )
+    for tx_hash, contract_id in rows:
+        counts[tx_hash] += 1
+        ids = contracts[tx_hash]
+        if contract_id not in ids:
+            ids.append(contract_id)
+    return contracts, counts
+
+
+def _paginate_transactions(base_queryset, first: int, cursor_values: dict[str, tuple[int, str]]) -> dict:
+    """Build the SDK pagination body for transactions grouped by ``tx_hash``."""
+    total = base_queryset.order_by().values("tx_hash").distinct().count()
+
+    grouped = base_queryset.values("tx_hash").annotate(
+        min_ledger=Min("ledger"),
+        first_timestamp=Min("timestamp"),
+    )
+    queryset = grouped.order_by("-min_ledger", "-tx_hash")
+
+    if "after" in cursor_values:
+        ledger, tx_hash = cursor_values["after"]
+        queryset = queryset.filter(
+            Q(min_ledger__lt=ledger) | Q(min_ledger=ledger, tx_hash__lt=tx_hash)
+        )
+    if "before" in cursor_values:
+        ledger, tx_hash = cursor_values["before"]
+        queryset = queryset.filter(
+            Q(min_ledger__gt=ledger) | Q(min_ledger=ledger, tx_hash__gt=tx_hash)
+        )
+
+    page_rows = list(queryset[: first + 1])
+    has_more_in_range = len(page_rows) > first
+    rows = page_rows[:first]
+
+    if rows:
+        first_row = rows[0]
+        last_row = rows[-1]
+        has_previous_page = grouped.filter(
+            Q(min_ledger__gt=first_row["min_ledger"])
+            | Q(
+                min_ledger=first_row["min_ledger"],
+                tx_hash__gt=first_row["tx_hash"],
+            )
+        ).exists()
+        has_next_page = grouped.filter(
+            Q(min_ledger__lt=last_row["min_ledger"])
+            | Q(
+                min_ledger=last_row["min_ledger"],
+                tx_hash__lt=last_row["tx_hash"],
+            )
+        ).exists()
+    else:
+        has_previous_page = False
+        has_next_page = False
+        if "after" in cursor_values:
+            ledger, tx_hash = cursor_values["after"]
+            has_previous_page = grouped.filter(
+                Q(min_ledger__gt=ledger) | Q(min_ledger=ledger, tx_hash__gt=tx_hash)
+            ).exists()
+        if "before" in cursor_values:
+            ledger, tx_hash = cursor_values["before"]
+            has_next_page = grouped.filter(
+                Q(min_ledger__lt=ledger) | Q(min_ledger=ledger, tx_hash__lt=tx_hash)
+            ).exists()
+
+    if first == 0:
+        has_next_page = has_more_in_range
+
+    tx_hashes = [row["tx_hash"] for row in rows]
+    contracts_by_hash, counts_by_hash = _transaction_contracts_by_hash(tx_hashes)
+
+    items = []
+    for row in rows:
+        tx_hash = row["tx_hash"]
+        items.append(
+            {
+                "hash": tx_hash,
+                "ledger": row["min_ledger"],
+                "createdAt": _isoformat(row["first_timestamp"]),
+                "sourceAccount": "",
+                "fee": "",
+                "status": "success",
+                "operationCount": 0,
+                "envelopeXdr": "",
+                "resultXdr": "",
+                "metaXdr": "",
+                "contractIds": contracts_by_hash[tx_hash],
+                "eventCount": counts_by_hash[tx_hash],
+            }
+        )
+
+    return {
+        "items": items,
+        "pageInfo": {
+            "hasNextPage": has_next_page,
+            "hasPreviousPage": has_previous_page,
+            "startCursor": f"{rows[0]['min_ledger']}-{rows[0]['tx_hash']}" if rows else None,
+            "endCursor": f"{rows[-1]['min_ledger']}-{rows[-1]['tx_hash']}" if rows else None,
+        },
+        "totalCount": total,
+    }
+
+
+@extend_schema(
+    tags=[TAG],
+    summary="List transactions",
+    parameters=[
+        _FIRST,
+        _AFTER,
+        _BEFORE,
+        OpenApiParameter("contractId", str, description="Filter by contract ID."),
+        OpenApiParameter("ledger", int, description="Filter by ledger sequence."),
+    ],
+    responses={200: _page("V1TransactionPage", TransactionItem), 400: ErrorBody},
+)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def list_transactions(request):
+    """
+    List indexed transactions, newest first, grouped by transaction hash.
+
+    Query params:
+    - first (int) - Maximum items to return (default 20, clamped to 0..200)
+    - after / before (string) - ``ledger-tx_hash`` cursors
+    - contractId (string) - Only include transactions touching this contract
+    - ledger (int) - Only include transactions from this ledger
+
+    - 200: Paginated transaction list with pageInfo cursors
+    - 400: ``first`` or ``ledger`` was not a valid integer, or a cursor was malformed
+    """
+    try:
+        first = _parse_first(request.query_params.get("first"))
+    except ValueError as exc:
+        return _invalid_argument(str(exc))
+
+    queryset = ContractEvent.objects.all()
+
+    contract_id = request.query_params.get("contractId")
+    if contract_id:
+        queryset = queryset.filter(contract__contract_id=contract_id)
+
+    raw_ledger = request.query_params.get("ledger")
+    if raw_ledger is not None:
+        try:
+            ledger = _parse_ledger(raw_ledger)
+        except ValueError as exc:
+            return _invalid_argument(str(exc))
+        queryset = queryset.filter(ledger=ledger)
+
+    try:
+        cursor_values = _parse_transaction_cursor_values(
+            request.query_params.get("after"), request.query_params.get("before")
+        )
+    except _InvalidCursor as exc:
+        return _invalid_cursor_response(exc)
+
+    return Response(_paginate_transactions(queryset, first, cursor_values))
 
 
 @extend_schema(

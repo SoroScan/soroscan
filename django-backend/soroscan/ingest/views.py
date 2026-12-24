@@ -1138,8 +1138,8 @@ class ContractInvocationViewSet(viewsets.ReadOnlyModelViewSet):
     ViewSet for querying contract invocations.
 
     Endpoints:
-    - GET /api/contracts/{contract_id}/invocations/ - List invocations
-    - GET /api/invocations/{id}/ - Get invocation details
+    - GET /api/ingest/invocations/ - List invocations
+    - GET /api/ingest/invocations/{id}/ - Get invocation details
     """
 
     serializer_class = ContractInvocationSerializer
@@ -2069,7 +2069,7 @@ def networks_view(request):
 
 @extend_schema(
     tags=["Contracts"],
-    summary="Get contract indexing status",
+    summary="Get system-wide contract indexing statistics",
     responses=inline_serializer(
         name="ContractStatusResponse",
         fields={
@@ -2085,7 +2085,12 @@ def networks_view(request):
 @api_view(["GET"])
 @cache_result(ttl=60)
 def contract_status(request):
-    """Return aggregate contract and event indexing snapshot statistics."""
+    """Return system-wide contract and event indexing statistics.
+
+    This reports indexing counts across the deployment, not the on-chain pause
+    state of the SoroScan contract. Use ``GET /v1/contract-status`` for on-chain
+    pause state, admin address, and on-chain event count.
+    """
     contract_agg = TrackedContract.objects.aggregate(
         total_contracts=Count("id"),
         active_contracts=Count("id", filter=Q(is_active=True)),
@@ -3131,7 +3136,7 @@ class ContractABIVersionSerializer(serializers.ModelSerializer):
 @permission_classes([IsAuthenticated])
 def deployment_timeline_view(request, contract_id):
     """
-    GET /api/contracts/<contract_id>/deployments/
+    GET /api/ingest/contracts/<contract_id>/deployments/
     Returns the full deployment history and ABI versions for a contract.
     Includes compatibility warnings for breaking ABI changes.
     """

@@ -90,7 +90,29 @@ curl -X POST "{{baseUrl}}/api/token/refresh/" \
 - `GET /api/ingest/health/` — service health check
 - `GET /api/ready/` — readiness probe
 - `GET /api/analytics/rate-limits/` — API key usage analytics
-- `GET /api/contracts/status/` — overall contract indexing status
+- `GET /api/contracts/status/` — system-wide indexing statistics across tracked contracts and indexed events
+
+`GET /api/contracts/status/` returns `total_contracts`, `active_contracts`, `paused_contracts`,
+`total_events_indexed`, `last_event_timestamp` (nullable), and `events_per_minute` (events indexed in the last 60
+seconds). `paused_contracts` counts tracked contracts whose indexing is disabled (`is_active=False`); it is not the
+on-chain pause state of the SoroScan contract.
+
+Example response from a local backend with 2 tracked contracts (1 active, 1 indexing-paused) and 3 indexed events:
+
+```json
+{
+  "total_contracts": 2,
+  "active_contracts": 1,
+  "paused_contracts": 1,
+  "total_events_indexed": 3,
+  "last_event_timestamp": "2026-12-24T13:03:55.665552Z",
+  "events_per_minute": 2
+}
+```
+
+> **Note:** This route is not the on-chain status endpoint. For the on-chain pause state, admin address, and total
+> on-chain event count (`paused`, `admin`, `totalEvents`), use
+> [`GET /v1/contract-status`](../api-overview.md#on-chain-contract-status), which requires authentication.
 
 ## API documentation and schema
 

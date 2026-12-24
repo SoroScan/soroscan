@@ -1,11 +1,11 @@
 ---
 id: api-ingest-contracts-deployments-retrieve
-title: "api_ingest_contracts_deployments_retrieve"
+title: "Get contract deployment and ABI version history"
 description: "GET /api/ingest/contracts/<contract_id>/deployments/"
-sidebar_label: "api_ingest_contracts_deployments_retrieve"
+sidebar_label: "Get contract deployment and ABI version history"
 hide_title: true
 hide_table_of_contents: true
-api: eJzVU8Fu2zAM/RWBpw0QkmxHYxjQAV2RHYahybBDGwS0zcRabcml6LaG4X8faCep066772RJJh/5+B47CDUxigt+mUMCWLut83uKss2CF8ZM4janugxtRV7ilknY0QOBhZxixq7WXEjg6nJt5li7+Slv/ul43Lr883yCMr/11yQN+2ikILNrytI8/zaFixK4Nehzc/FlaR6Iows+ml1gg+aIOrv1S5+VTU7RZKGqUVzqSieteUT2zu/HhJQJ75zfD1BZgcpuBhZqZKxIiCMkNx04JVGjFGDBY0WQwKR9sBCzgiqEpANpa/0dhZ3fQ2+B6b5xTDkkwg31GwuCe4XVecLGQqSsYSftUOn3o1w0UkBys9FQplgHHykq9MfFQj/no/0ezDHIpCFvoe8tVCRFUMn2JAMbRYRBgVHAiRDdhEl/JgQ897ZSfmMXpw5PXAuR+jgDvaeETAz2cPgauEKBBL79Wg/dOb8LQ7qTUuNXgcMqQ28ufizBwkFRSODDbDFbvDLT9eVqraEmD1mjnQ4OHeQ8IlmDZiVUlji+pehNrJDl5A/jfE5PxDOVqA5RKvTa00FdrJ0ZJ3XKiBMXRvOW1bvBGOTlf3T9QU+hJ5nXJTqvw2m4VFqjh0bTqoQ6G7CnNYhgITnfiQk7sKBOL0IUxei6FCP95LLv9fm+IVb3byw8IDtM1RU3HeQu6jmHZIdlpH9M+t31Ycnem7doHB7Rt2oxLBu9gYU7al9sc7+ZbtDV5Ros4LnjXzh86PavBbpujFiHO/J9f6onetdKff8HWHLlYg==
+api: eJzVU01r20AQ/SvLnFpYLLdHUQoppME9lBK79JAYM5LG1jbSrjI7cmKE/nsZyXZsJ+29J+2u5uO9eW86CA0xigt+VkAK2LiV8xuKssqDF8Zc4qqgpgq7mrzEFZOwoy2BhYJizq7RXEjh5nphEmxcMqYnx/Tk0+G4csXn5KRYcu9vSVr20UhJZt1WlXn5bUoXJfDOoC/M1ZeZ2RJHF3w068AGzaHq5N7PfF61BUWTh7pBcZmrnOzME7J3fjMmZEz44PxmKJWXqCgnYKFBxpqEOEJ614FTLg1KCRY81gQpnMAHCzEvqUZIO5Bdo7+jsPMb6C0wPbaOqYBUuKV+aUFwo2V1rLC0EClv2clu6PT7Sa5aKSG9W2ooU2yCjxS19MfpVD/nE/4ezCHIZKHYQd9bqEnKoMptSAY2WhHeFqI7YdKfCQEv2ObKb0RxRHjkWoo0hxnoPSNkYrD7w9fANQqk8O3XYkDn/DoM6U4qjZ8HDvMcvbn6MQMLe0UhhQ+T6WT6ylO31/OFhpoi5K0iHYw6yHmoZA2auVBV4fiWoTexRpajP4zzBT0TT1SiJkSp0Sumvbo3dBJ64r4L1x3ceImxG+xBXv7jFdiLK/QsSVOh8zqplitlNxpqdLDqqcTAHncigoX0fEFO2IEFtX0ZomiNrssw0k+u+l6fH1tiXYWlhS2yw0wtctdB4aKeC0jXWEX6x8Df3e437r35G439I3pVbotVqzew8EC7i9Xul6frdHO9AAt4bv8Luw9o32zQdWPEIjyQ7/tjP9G7dur7P/dz7Ds=
 sidebar_class_name: "get api-method"
 info_path: api-reference/soroscan-api
 custom_edit_url: null
@@ -23,7 +23,7 @@ import Translate from "@docusaurus/Translate";
 <Heading
   as={"h1"}
   className={"openapi__heading"}
-  children={"api_ingest_contracts_deployments_retrieve"}
+  children={"Get contract deployment and ABI version history"}
 >
 </Heading>
 
@@ -32,7 +32,7 @@ import Translate from "@docusaurus/Translate";
   path={"/api/ingest/contracts/{contract_id}/deployments/"}
   context={"endpoint"}
 >
-  
+
 </MethodEndpoint>
 
 GET /api/ingest/contracts/&lt;contract_id&gt;/deployments/
@@ -50,17 +50,17 @@ Includes compatibility warnings for breaking ABI changes.
 <ParamsDetails
   {...require("./api-ingest-contracts-deployments-retrieve.ParamsDetails.json")}
 >
-  
+
 </ParamsDetails>
 
 <RequestSchema
   {...require("./api-ingest-contracts-deployments-retrieve.RequestSchema.json")}
 >
-  
+
 </RequestSchema>
 
 <StatusCodes
   {...require("./api-ingest-contracts-deployments-retrieve.StatusCodes.json")}
 >
-  
+
 </StatusCodes>

@@ -668,15 +668,25 @@ export class SoroScanClient {
    * Create a new webhook subscription.
    *
    * @example
-   * const webhook = await client.subscribeWebhook({
+   * const webhook = await client.createWebhook({
    *   url: 'https://myapp.com/webhook',
    *   triggers: ['event.created'],
    *   contractId: 'CCAAA...',
    * });
    * console.log('Webhook secret:', webhook.secret);
    */
-  async subscribeWebhook(params: SubscribeWebhookParams): Promise<Webhook> {
+  async createWebhook(params: SubscribeWebhookParams): Promise<Webhook> {
     return this.#request<Webhook>("POST", "/v1/webhooks", { body: params });
+  }
+
+  /**
+   * Create a new webhook subscription.
+   *
+   * @deprecated Use {@link createWebhook} instead. This alias is kept for
+   * backwards compatibility.
+   */
+  async subscribeWebhook(params: SubscribeWebhookParams): Promise<Webhook> {
+    return this.createWebhook(params);
   }
 
   /**

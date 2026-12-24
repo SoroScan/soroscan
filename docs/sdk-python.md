@@ -435,6 +435,25 @@ asyncio.run(main())
 Raises: the common errors above; `pydantic.ValidationError` when `schema_version` is less than 1
 or any field exceeds its model length limit.
 
+## Webhook methods
+
+Webhook operations use the same names in the Python and TypeScript SDKs (snake_case in Python,
+camelCase in TypeScript). All methods below are available on both `SoroScanClient` and
+`AsyncSoroScanClient` (use `await` with the async client).
+
+| Operation | Python SDK | TypeScript SDK |
+| --- | --- | --- |
+| List webhooks | `list_webhooks()` | `listWebhooks()` |
+| Get a webhook | `get_webhook(webhook_id)` | `getWebhook(webhookId)` |
+| Create a webhook | `create_webhook(...)` | `createWebhook(...)` |
+| Update a webhook | `update_webhook(webhook_id, ...)` | `updateWebhook(webhookId, ...)` |
+| Delete a webhook | `delete_webhook(webhook_id)` | `deleteWebhook(webhookId)` |
+| Test a webhook | `test_webhook(webhook_id)` | `testWebhook(webhookId)` |
+
+`get_webhooks()` is deprecated; use `list_webhooks()` instead. The old name remains available as a
+thin alias and delegates to `list_webhooks()`. The fluent `webhooks()` builder continues to work
+for chained queries.
+
 ## Features
 
 - **Type Safety**: Built with Pydantic v2 for robust data validation.

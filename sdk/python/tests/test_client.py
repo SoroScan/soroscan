@@ -462,13 +462,13 @@ def test_record_event(
         assert result.tx_hash == "tx123456"
 
 
-def test_get_webhooks(
+def test_list_webhooks(
     base_url: str,
     sample_webhook_data: dict,
     sample_paginated_response: dict,
     httpx_mock: HTTPXMock,
 ) -> None:
-    """Test listing webhooks."""
+    """Test listing webhooks with the canonical method name."""
     response_data = sample_paginated_response.copy()
     response_data["results"] = [sample_webhook_data]
 
@@ -478,11 +478,63 @@ def test_get_webhooks(
     )
 
     with SoroScanClient(base_url=base_url) as client:
+        result = client.list_webhooks()
+
+        assert result.count == 100
+        assert len(result.results) == 1
+        assert isinstance(result.results[0], WebhookSubscription)
+
+
+def test_get_webhooks_is_deprecated_alias(
+    base_url: str,
+    sample_webhook_data: dict,
+    sample_paginated_response: dict,
+    httpx_mock: HTTPXMock,
+) -> None:
+    """The old get_webhooks() name still works and is marked deprecated."""
+    response_data = sample_paginated_response.copy()
+    response_data["results"] = [sample_webhook_data]
+
+    httpx_mock.add_response(
+        url=f"{base_url}/api/ingest/webhooks/?page=1&page_size=50",
+        json=response_data,
+    )
+
+    with SoroScanClient(base_url=base_url) as client:
+        assert "deprecated" in (client.get_webhooks.__doc__ or "").lower()
+        assert "deprecated" not in (client.list_webhooks.__doc__ or "").lower()
         result = client.get_webhooks()
 
         assert result.count == 100
         assert len(result.results) == 1
         assert isinstance(result.results[0], WebhookSubscription)
+
+
+async def test_async_list_webhooks_and_deprecated_alias(
+    base_url: str,
+    sample_webhook_data: dict,
+    sample_paginated_response: dict,
+    httpx_mock: HTTPXMock,
+) -> None:
+    """Async client exposes the canonical list method and deprecated alias."""
+    response_data = sample_paginated_response.copy()
+    response_data["results"] = [sample_webhook_data]
+
+    httpx_mock.add_response(
+        url=f"{base_url}/api/ingest/webhooks/?page=1&page_size=50",
+        json=response_data,
+    )
+    httpx_mock.add_response(
+        url=f"{base_url}/api/ingest/webhooks/?page=1&page_size=50",
+        json=response_data,
+    )
+
+    async with AsyncSoroScanClient(base_url=base_url) as client:
+        assert "deprecated" in (client.get_webhooks.__doc__ or "").lower()
+        canonical = await client.list_webhooks()
+        alias = await client.get_webhooks()
+        assert len(canonical.results) == 1
+        assert len(alias.results) == 1
 
 
 def test_create_webhook(

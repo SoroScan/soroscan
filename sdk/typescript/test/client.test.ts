@@ -123,6 +123,7 @@ const mockTransaction: Transaction = {
   resultXdr: "result_xdr",
   metaXdr: "meta_xdr",
   contractIds: ["CCAAA"],
+  eventCount: 1,
 };
 
 const mockLedger: Ledger = {
@@ -342,8 +343,11 @@ describe("getTransactions()", () => {
       totalCount: 1,
     };
     mockFetch(fixture);
-    const result = await makeClient().getTransactions({ contractId: "CCAAA" });
+    const result = await makeClient().getTransactions({ contractId: "CCAAA", first: 25 });
     expect(result.items[0]?.hash).toBe("txhash_001");
+    expect(result.items[0]?.eventCount).toBe(1);
+    const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+    expect(url).toContain("/v1/transactions");
   });
 });
 
@@ -407,10 +411,32 @@ describe("getAccount()", () => {
 // Webhooks
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("subscribeWebhook()", () => {
+describe("createWebhook()", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("creates a webhook and returns it", async () => {
+    mockFetch(mockWebhook, 201);
+    const result = await makeClient("key").createWebhook({
+      url: "https://myapp.com/hook",
+      triggers: ["event.created"],
+      contractId: "CCAAA",
+    });
+    expect(result.id).toBe("wh_001");
+    expect(result.secret).toBe("s3cr3t");
+
+    const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit
+    ];
+    expect(url).toContain("/v1/webhooks");
+    expect(init.method).toBe("POST");
+  });
+});
+
+describe("subscribeWebhook()", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("remains a working deprecated alias", async () => {
     mockFetch(mockWebhook, 201);
     const result = await makeClient("key").subscribeWebhook({
       url: "https://myapp.com/hook",
