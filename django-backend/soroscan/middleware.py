@@ -167,19 +167,36 @@ class SlowQueryMiddleware(MiddlewareMixin):
 
 
 class RequestBodySizeMiddleware(MiddlewareMixin):
+    """Limit bodies on write methods; malformed Content-Length values return 400."""
+
+    BODY_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
     def process_request(self, request):
-        if request.method == "POST":
-            max_size = getattr(settings, "MAX_REQUEST_BODY_SIZE", 10485760)
-            try:
-                content_length = int(request.META.get('CONTENT_LENGTH', 0))
-                if content_length > max_size:
-                    logger.warning("Payload Too Large: %s bytes", content_length)
-                    return JsonResponse(
-                        {"error": "Payload Too Large", "limit": max_size},
-                        status=413
-                    )
-            except (ValueError, TypeError):
-                pass
+        if request.method not in self.BODY_METHODS:
+            return
+
+        content_length = request.META.get("CONTENT_LENGTH")
+        if content_length is None:
+            return
+        if (
+            not isinstance(content_length, str)
+            or not content_length.isascii()
+            or not content_length.isdigit()
+        ):
+            return JsonResponse({"error": "Invalid Content-Length"}, status=400)
+
+        try:
+            content_length = int(content_length)
+        except ValueError:
+            return JsonResponse({"error": "Invalid Content-Length"}, status=400)
+
+        max_size = getattr(settings, "MAX_REQUEST_BODY_SIZE", 10485760)
+        if content_length > max_size:
+            logger.warning("Payload Too Large: %s bytes", content_length)
+            return JsonResponse(
+                {"error": "Payload Too Large", "limit": max_size},
+                status=413,
+            )
 
 
 class GracefulShutdownMiddleware(MiddlewareMixin):
