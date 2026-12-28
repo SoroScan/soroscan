@@ -62,33 +62,19 @@ Before starting your first contribution, complete the following checklist:
 
 Install the tools required for the area of SoroScan you plan to work on.
 
-Core tools include:
+| Tool | Supported version | Source of truth | Check |
+| --- | --- | --- | --- |
+| Git | Current 2.x release; not pinned by this repository | [Compose CI](.github/workflows/compose-build.yml) uses a GitHub-hosted runner; no Git version is pinned | `git --version` |
+| Python | 3.12 for the backend; the Python SDK CI also tests 3.11–3.13 | [Django CI](.github/workflows/django.yml), [backend Dockerfile](django-backend/Dockerfile), [SDK CI matrix](.github/workflows/sdk-python-tests.yml) | `python --version` |
+| Node.js | 22 or newer for the frontend; admin CI uses 20 and SDK CI tests 22/24 | [Frontend CI](.github/workflows/frontend-ci.yml), [admin CI](.github/workflows/admin-ci.yml), [TypeScript SDK CI](.github/workflows/sdk-typescript-tests.yml), [frontend Dockerfile](soroscan-frontend/Dockerfile.frontend), [frontend package.json](soroscan-frontend/package.json) | `node --version` |
+| pnpm | 10.x; CI selects major 10, the frontend image pins 10.30.2, and `package.json` declares 10.5.2 | [Frontend CI](.github/workflows/frontend-ci.yml), [frontend Dockerfile](soroscan-frontend/Dockerfile.frontend), [frontend package.json](soroscan-frontend/package.json) | `pnpm --version` |
+| Docker Engine | 20.10 or newer | [Deployment prerequisites](docs/DEPLOYMENT.md); CI uses the runner-provided Docker version | `docker --version` |
+| Docker Compose | v2 (`docker compose`) | [Deployment prerequisites](docs/DEPLOYMENT.md), [Compose CI](.github/workflows/compose-build.yml) | `docker compose version` |
+| Rust and Cargo | 1.85.0; Soroban contracts use the `wasm32v1-none` target | [Rust toolchain pin](soroban-contracts/rust-toolchain.toml), [Soroban CI](.github/workflows/soroban.yml) | From `soroban-contracts/`: `rustc --version && cargo --version && rustup target list --installed` |
 
-- Git
-- Python
-- Node.js
-- pnpm
-- Docker
-- Docker Compose
-
-Rust and Cargo are also required when contributing to the Soroban contracts.
-
-Check your installed tools:
-
-```bash
-git --version
-python --version
-node --version
-pnpm --version
-docker --version
-docker compose version
-```
-
-On systems where Python is available as `python3`, use:
-
-```bash
-python3 --version
-```
+Rust and Cargo are only required when contributing to the Soroban contracts.
+When changing a supported tool version, update this table and the matching table in
+[`docs/contributing/developer-onboarding.md`](docs/contributing/developer-onboarding.md).
 
 ---
 
@@ -871,6 +857,39 @@ Accepted contributions are normally merged according to the maintainers' reposit
 | `needs-info` | Waiting for reproduction details or clarification |
 | `wontfix` | Out of scope or duplicate |
 | `design` | UI/UX design task or design-system specification |
+
+---
+
+## Dependency & License Policy
+
+Pull requests that modify dependencies are checked automatically by the `Dependency Review` workflow
+(`.github/workflows/dependency-review.yml`).
+
+### Vulnerability Gate
+
+- Any newly added dependency with a known advisory at **`high`** or **`critical`** severity fails the pull request
+  check (`fail-on-severity: high`).
+- Upgrade to a patched version or discuss an exception with the maintainers before merging.
+
+### License Deny-List
+
+Pull requests must not introduce dependencies under strong copyleft licenses that conflict with SoroScan's licensing
+requirements. The current deny-list is enforced via `deny-licenses` in `.github/workflows/dependency-review.yml`:
+
+| SPDX Identifier | License |
+| --- | --- |
+| `AGPL-3.0` | GNU Affero General Public License v3.0 (legacy SPDX ID) |
+| `AGPL-3.0-only` | GNU Affero General Public License v3.0 only |
+| `AGPL-3.0-or-later` | GNU Affero General Public License v3.0 or later |
+| `GPL-3.0` | GNU General Public License v3.0 (legacy SPDX ID) |
+| `GPL-3.0-only` | GNU General Public License v3.0 only |
+| `GPL-3.0-or-later` | GNU General Public License v3.0 or later |
+
+This starter list covers strong copyleft licenses (`AGPL-3.0` and `GPL-3.0` variants) and should be updated when
+maintainers approve additions or exceptions.
+
+> **Repository requirement:** GitHub's **Dependency graph** must be enabled in the repository settings for dependency
+> review to run.
 
 ---
 

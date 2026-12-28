@@ -89,7 +89,7 @@ rejected by the Soroban contract is returned with `status: "failed"` and its `er
 ### Webhook Subscriptions
 
 ```typescript
-const webhook = await client.subscribeWebhook({
+const webhook = await client.createWebhook({
   url: "https://your-app.com/api/webhook",
   triggers: ["event.created", "transaction.success"],
   contractId: "CCAAA...",
@@ -97,6 +97,23 @@ const webhook = await client.subscribeWebhook({
 
 console.log(`Webhook secret for verification: ${webhook.secret}`);
 ```
+
+#### Webhook methods
+
+Webhook operations use the same names in the TypeScript and Python SDKs (camelCase in TypeScript,
+snake_case in Python).
+
+| Operation | TypeScript SDK | Python SDK |
+| --- | --- | --- |
+| List webhooks | `listWebhooks()` | `list_webhooks()` |
+| Get a webhook | `getWebhook(webhookId)` | `get_webhook(webhook_id)` |
+| Create a webhook | `createWebhook(...)` | `create_webhook(...)` |
+| Update a webhook | `updateWebhook(webhookId, ...)` | `update_webhook(webhook_id, ...)` |
+| Delete a webhook | `deleteWebhook(webhookId)` | `delete_webhook(webhook_id)` |
+| Test a webhook | `testWebhook(webhookId)` | `test_webhook(webhook_id)` |
+
+`subscribeWebhook()` is deprecated; use `createWebhook()` instead. The old name remains available
+as a thin alias and delegates to `createWebhook()`.
 
 ### Async Iteration (Pagination)
 
@@ -108,6 +125,19 @@ do {
   // Process events...
   after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
 } while (after);
+```
+
+### Paginator state helpers
+
+The stateful `Paginator` also provides `hasPreviousPage(): boolean`, which is `true` after page 1 has been loaded and
+the current page is later than page 1. `reset(): void` clears its current page, cursor history, and page number while
+retaining its fetcher and base parameters, so the next `nextPage()` call fetches page 1 again.
+
+On a configured `Paginator` instance:
+
+```typescript
+const canGoBack = paginator.hasPreviousPage();
+paginator.reset();
 ```
 
 ### Tagged Events (SC-24)

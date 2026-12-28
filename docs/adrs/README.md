@@ -17,6 +17,7 @@ is built the way it is.
 | [0006](0006-django-backend.md) | Django for the SoroScan Backend | Accepted |
 | [0007](0007-strawberry-graphql.md) | Strawberry GraphQL for the GraphQL API | Accepted |
 | [0008](0008-redis-cache-and-channels.md) | Redis as Shared Cache and Channel Layer | Accepted |
+| [0009](0009-api-versioning-v1-and-api-ingest.md) | API Versioning for `/v1` and `/api/ingest` | Accepted |
 
 ## Creating a new ADR
 

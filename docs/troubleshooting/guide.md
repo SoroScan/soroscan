@@ -141,6 +141,70 @@ Containers must be on the same bridge network. If using `docker-compose.yml`:
 
 ---
 
+### 2.5 Soroban Contract WasmVm InvalidAction Error
+
+#### Symptom:
+
+Deploying or invoking a compiled Soroban contract (for example `soroscan_core.wasm`) fails with:
+
+```text
+WasmVm InvalidAction
+```
+
+The error message gives no indication of the build mismatch.
+
+#### Cause:
+
+On **Rust 1.82 and later**, compiling a Soroban contract for the legacy `wasm32-unknown-unknown` target causes `rustc`
+to emit WebAssembly features that the Soroban host VM rejects for that target. Because `soroban-contracts/` pins Rust
+`1.85.0` via `soroban-contracts/rust-toolchain.toml`, building with `wasm32-unknown-unknown` produces a WASM binary
+that compiles cleanly but fails at deploy or invoke time with `WasmVm InvalidAction`.
+
+#### Solution:
+
+1. Add the `wasm32v1-none` compilation target (if `soroban-contracts/rust-toolchain.toml` has not installed it already):
+
+   ```bash
+   rustup target add wasm32v1-none
+   ```
+
+1. Rebuild the contract from `soroban-contracts/soroscan_core/` using `--target wasm32v1-none`:
+
+   ```bash
+   cargo build --target wasm32v1-none --release
+   ```
+
+1. Deploy (and optionally optimize) the binary written to `target/wasm32v1-none/release/`:
+
+   ```bash
+   target/wasm32v1-none/release/soroscan_core.wasm
+   ```
+
+   If an older `target/wasm32-unknown-unknown/release/soroscan_core.wasm` file exists locally, do not deploy it.
+
+#### How to Check the Target in Use:
+
+Run these checks from `soroban-contracts/soroscan_core/` to verify which toolchain, target, and artifact are being used:
+
+```bash
+# Confirm the active toolchain, compiler version, and installed targets
+rustup show active-toolchain
+rustc --version
+rustup target list --installed
+
+# Check whether CARGO_BUILD_TARGET overrides the target in your shell
+echo "${CARGO_BUILD_TARGET:-<unset>}"
+
+# Confirm which target directory contains your built .wasm artifacts
+ls -la target/wasm32v1-none/release/*.wasm target/wasm32-unknown-unknown/release/*.wasm
+```
+
+Also inspect `soroban-contracts/rust-toolchain.toml` and `soroban-contracts/soroscan_core/.cargo/config.toml` to confirm
+no local override sets `wasm32-unknown-unknown`. In this repository, `.cargo/config.toml` only configures
+`[resolver] incompatible-rust-versions = "fallback"`.
+
+---
+
 ## 3. Development Workflow Issues
 
 ### 3.1 Hot Reload Not Working
@@ -254,6 +318,52 @@ Stellar ledger block updates on-chain but events do not appear in the dashboard 
    ```bash
    kubectl scale deployment/soroscan-worker --replicas=5
    ```
+
+### 4.4 Ingestion cursor older than RPC retention
+
+#### Symptom
+
+The ingestion worker logs a warning like:
+
+```text
+Cursor 6180000 is outside the RPC ledger range; resuming from 6181264
+```
+
+The exact log format is `Cursor %s is outside the RPC ledger range; resuming from %s`. This occurs when the stored
+`horizon_cursor` supplies a requested start ledger older than the history retained by the configured Soroban RPC
+endpoint. Many public RPC providers keep only a rolling window of `getEvents` history.
+
+#### Automatic recovery and data gap
+
+`ingest_latest_events` parses the RPC's `startLedger must be within the ledger range: <oldest> - <latest>` error. When
+the reported oldest retained ledger is later than the requested cursor, it logs the warning above and retries
+`getEvents` from that oldest retained ledger. If the range cannot be parsed or the retry fails, ingestion still fails
+and must be investigated.
+
+This recovery resumes live ingestion; it cannot retrieve events that the RPC no longer serves. Any relevant events
+between the old cursor and the oldest retained ledger are permanently missed unless they are available from another
+historical source.
+
+#### Backfill from historical RPC data
+
+To recover missing events, point the backend or a dedicated backfill worker at an archive-backed Soroban RPC endpoint
+that serves the required historical `getEvents` range through `SOROBAN_RPC_URL`, then enqueue the existing ranged
+backfill task for each affected contract:
+
+```python
+from soroscan.ingest.tasks import backfill_contract_events
+
+backfill_contract_events.delay(
+    contract_id="CCAAA...",
+    from_ledger=6180000,
+    to_ledger=6181263,
+)
+```
+
+The range is inclusive. Ensure a Celery worker is consuming the `backfill` queue. Alternatively, operate your own
+Soroban RPC node with archival history enabled and synced for the required network and ledger range, configure
+`SOROBAN_RPC_URL` to that node, and run the same backfill task. Confirm that the selected endpoint actually serves the
+historical range before enqueueing a large repair.
 
 ---
 
@@ -371,14 +481,10 @@ Users get `NET::ERR_CERT_DATE_INVALID` or backend logs reject external HTTPS req
 
 ### Q: How do I re-index missing ledger blocks?
 
-If SoroScan missed ledgers due to an outage:
-
-1. Identify the missing ledger block range.
-1. Trigger the manual backend backfill command:
-
-   ```bash
-   python manage.py backfill_events --start-ledger=2045000 --end-ledger=2046500
-   ```
+Identify the missing range and use the `backfill_contract_events` task described in
+[Section 4.4](#44-ingestion-cursor-older-than-rpc-retention). The configured `SOROBAN_RPC_URL` must retain that
+historical range; use an archive-backed endpoint or your own archival Soroban RPC node if the current public endpoint
+does not.
 
 ### Q: Why does the indexer stop during high Stellar network congestion?
 

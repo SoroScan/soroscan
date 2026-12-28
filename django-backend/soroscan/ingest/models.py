@@ -1984,7 +1984,8 @@ class AdminAction(models.Model):
     object_type = models.CharField(max_length=32)
     object_id = models.CharField(max_length=255)
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
-    ip_address = models.GenericIPAddressField(default="0.0.0.0")
+    # "0.0.0.0" is a placeholder IP value written to audit rows, not a bind.
+    ip_address = models.GenericIPAddressField(default="0.0.0.0")  # nosec B104 # placeholder IP value, not a socket bind
     changes = models.JSONField(default=dict)
 
     class Meta:

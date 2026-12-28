@@ -36,12 +36,24 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "soroscan.serviceAccountName" $ }}
+      # 360s covers the 300s backfill soft limit plus 60s for Celery shutdown and cleanup.
+      terminationGracePeriodSeconds: 360
       {{- with $.Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
       containers:
         - name: worker
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: logs
+              mountPath: /app/logs
           image: {{ include "soroscan.image" $ }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command:

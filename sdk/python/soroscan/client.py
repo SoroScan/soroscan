@@ -802,7 +802,7 @@ class SoroScanClient:
         data = self._handle_response(response)
         return ContractStatus.model_validate(data)
 
-    def get_webhooks(
+    def list_webhooks(
         self,
         page: int = 1,
         page_size: int = 50,
@@ -824,6 +824,19 @@ class SoroScanClient:
 
         adapter = TypeAdapter(PaginatedResponse[WebhookSubscription])
         return adapter.validate_python(data)
+
+    def get_webhooks(
+        self,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> PaginatedResponse[WebhookSubscription]:
+        """
+        Deprecated: use :meth:`list_webhooks` instead.
+
+        List webhook subscriptions. This alias is kept for backwards
+        compatibility and delegates to :meth:`list_webhooks`.
+        """
+        return self.list_webhooks(page=page, page_size=page_size)
 
     def get_webhook(self, webhook_id: int) -> WebhookSubscription:
         """
@@ -1597,7 +1610,7 @@ class AsyncSoroScanClient:
         data = self._handle_response(response)
         return ContractStatus.model_validate(data)
 
-    async def get_webhooks(
+    async def list_webhooks(
         self,
         page: int = 1,
         page_size: int = 50,
@@ -1619,6 +1632,19 @@ class AsyncSoroScanClient:
 
         adapter = TypeAdapter(PaginatedResponse[WebhookSubscription])
         return adapter.validate_python(data)
+
+    async def get_webhooks(
+        self,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> PaginatedResponse[WebhookSubscription]:
+        """
+        Deprecated: use :meth:`list_webhooks` instead.
+
+        List webhook subscriptions. This alias is kept for backwards
+        compatibility and delegates to :meth:`list_webhooks`.
+        """
+        return await self.list_webhooks(page=page, page_size=page_size)
 
     async def get_webhook(self, webhook_id: int) -> WebhookSubscription:
         """

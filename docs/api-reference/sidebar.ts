@@ -61,7 +61,7 @@ const sidebar: SidebarsConfig = {
         {
           type: "doc",
           id: "api-reference/api-contracts-status-retrieve",
-          label: "api_contracts_status_retrieve",
+          label: "Get system-wide contract indexing statistics",
           className: "api-method get",
         },
         {
@@ -127,7 +127,7 @@ const sidebar: SidebarsConfig = {
         {
           type: "doc",
           id: "api-reference/api-ingest-contracts-deployments-retrieve",
-          label: "api_ingest_contracts_deployments_retrieve",
+          label: "Get contract deployment and ABI version history",
           className: "api-method get",
         },
         {
@@ -247,13 +247,13 @@ const sidebar: SidebarsConfig = {
         {
           type: "doc",
           id: "api-reference/api-ingest-invocations-list",
-          label: "api_ingest_invocations_list",
+          label: "List contract invocations",
           className: "api-method get",
         },
         {
           type: "doc",
           id: "api-reference/api-ingest-invocations-retrieve",
-          label: "api_ingest_invocations_retrieve",
+          label: "Retrieve a contract invocation",
           className: "api-method get",
         },
         {
