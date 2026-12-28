@@ -16,6 +16,9 @@ import type {
   GetContractsResponse,
   GetContractParams,
   Contract,
+  ContractEvent,
+  CreateContractParams,
+  UpdateContractParams,
   GetTransactionsParams,
   GetTransactionsResponse,
   GetLedgersParams,
@@ -302,6 +305,19 @@ export class SoroScanClient {
     });
   }
 
+  /**
+   * Retrieve one event by its database id.
+   *
+   * @example
+   * const event = await client.getEvent("123");
+   */
+  async getEvent(id: string): Promise<ContractEvent> {
+    return this.#request<ContractEvent>(
+      "GET",
+      `/v1/events/${encodeURIComponent(id)}`
+    );
+  }
+
   /** Fetch events for several contracts with one indexed query. */
   async getEventsByContracts(
     params: GetEventsByContractsParams
@@ -367,6 +383,50 @@ export class SoroScanClient {
     const { contractId } = params;
     return this.#request<Contract>(
       "GET",
+      `/v1/contracts/${encodeURIComponent(contractId)}`
+    );
+  }
+
+  /**
+   * Register a contract for indexing. Requires an authenticated API key.
+   *
+   * @example
+   * const contract = await client.createContract({
+   *   contractId: "CCAAA...",
+   *   name: "Example token",
+   * });
+   */
+  async createContract(params: CreateContractParams): Promise<Contract> {
+    return this.#request<Contract>("POST", "/v1/contracts", {
+      body: params,
+    });
+  }
+
+  /**
+   * Update a tracked contract owned by the authenticated user (or staff).
+   *
+   * @example
+   * const contract = await client.updateContract("CCAAA...", {
+   *   name: "Renamed token",
+   * });
+   */
+  async updateContract(
+    contractId: string,
+    params: UpdateContractParams
+  ): Promise<Contract> {
+    return this.#request<Contract>(
+      "PATCH",
+      `/v1/contracts/${encodeURIComponent(contractId)}`,
+      { body: params }
+    );
+  }
+
+  /**
+   * Delete a tracked contract owned by the authenticated user (or staff).
+   */
+  async deleteContract(contractId: string): Promise<void> {
+    return this.#request<void>(
+      "DELETE",
       `/v1/contracts/${encodeURIComponent(contractId)}`
     );
   }

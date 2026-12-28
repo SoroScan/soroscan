@@ -52,6 +52,8 @@ export type {
   GetContractsParams,
   GetContractsResponse,
   GetContractParams,
+  CreateContractParams,
+  UpdateContractParams,
   // SC-16: Contract health
   ContractHealth,
   // SC-42: Contract aggregate statistics

@@ -6,6 +6,7 @@ urlpatterns = [
     path("events", views.list_events, name="v1-events"),
     path("accounts/<str:account_id>", views.get_account, name="v1-account-detail"),
     path("events/by-contracts", views.events_by_contracts, name="v1-events-by-contracts"),
+    path("events/<str:event_id>", views.get_event, name="v1-event-detail"),
     path("contracts", views.list_contracts, name="v1-contracts"),
     path("contracts/<str:contract_id>", views.get_contract, name="v1-contract-detail"),
     path(
